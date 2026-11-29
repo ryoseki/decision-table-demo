@@ -151,7 +151,7 @@ class SampleCasesContract(unittest.TestCase):
         self.assertEqual(first, sample_cases.sample_for_operation(key))
         self.assertEqual(first["case_id"], case_id_of(key))
 
-    def test_a_busy_store_returns_503_with_retry_after_and_the_retry_creates_one_case(self):
+    def test_a_busy_store_returns_503_with_retry_after_then_retry_creates_one(self):
         key = op_key(4)
         self.store.failures.append(StoreBusy("検証用"))
         request = urllib.request.Request(

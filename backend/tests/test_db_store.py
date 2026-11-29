@@ -2050,14 +2050,19 @@ class DbFlow(unittest.TestCase):
         server = self.sample_server()
         key = self.op_key(2)
         with ThreadPoolExecutor(max_workers=8) as pool:
-            results = list(pool.map(lambda _: self.create_sample(server, key), range(8)))
+            results = list(
+                pool.map(lambda _: self.create_sample(server, key), range(8))
+            )
         self.assertEqual({status for status, _ in results}, {200, 201})
         self.assertEqual([s for s, _ in results].count(201), 1)  # 作成は1回だけ
-        self.assertEqual({body["case_id"] for _, body in results}, {self.case_id_of(key)})
+        self.assertEqual(
+            {body["case_id"] for _, body in results}, {self.case_id_of(key)}
+        )
         self.expect_sample_rows(1)
 
     def test_an_occ_conflict_is_retried_and_still_saves_one_case(self):
-        # DSQLのOCC競合（SerializationFailure）を1回起こし、再試行で1件になることを確認する。
+        # DSQLのOCC競合（SerializationFailure）を1回起こし、
+        # 再試行で1件になることを確認する。
         # 実DSQLでの挙動の確認ではない（ローカルPostgreSQLで競合を模した検証）。
         server = self.sample_server()
         key = self.op_key(6)
@@ -2073,7 +2078,9 @@ class DbFlow(unittest.TestCase):
         with (
             mock.patch.object(db_retry, "sleep"),
             mock.patch.object(
-                db_store.PostgresCaseStore, "_insert_sample_case", staticmethod(conflict_once)
+                db_store.PostgresCaseStore,
+                "_insert_sample_case",
+                staticmethod(conflict_once),
             ),
         ):
             status, body = self.create_sample(server, key)
@@ -2084,7 +2091,9 @@ class DbFlow(unittest.TestCase):
         server = self.sample_server()
         key = self.op_key(1)
         with mock.patch.object(
-            db_store.PostgresCaseStore, "_insert_sample_case", side_effect=RuntimeError("boom")
+            db_store.PostgresCaseStore,
+            "_insert_sample_case",
+            side_effect=RuntimeError("boom"),
         ):
             status, _ = self.create_sample(server, key)
         self.assertGreaterEqual(status, 500)
