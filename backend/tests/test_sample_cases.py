@@ -4,48 +4,44 @@
 保存先はメモリ上のテスト用実装。SQL・制約は tests/test_db_store.py で確認する。
 """
 
-import hashlib
 import os
 import unittest
+import urllib.error
+import urllib.request
 import uuid
 from unittest import mock
 
 from fastapi import FastAPI
 
 from app import sample_cases
-from app.domain import OPERATOR_ID
+from app.domain import OPERATOR_ID, StoreBusy
 from tests.test_api_contract import ContractStore
 from tests.test_intake import _Server, make_app, send
 
 
+def case_id_of(key: str) -> str:
+    """操作IDの先頭8桁から決まる案件ID（承認した方式A）。"""
+    return "CASE-" + key[:8].upper()
+
+
 def op_key(number: int) -> str:
     """number から決まる、小文字のUUID（決まった入力）。"""
-    return str(uuid.UUID(int=(number << 64) | number))
+    return str(uuid.UUID(int=(number << 96) | number))
 
 
 class SampleStore(ContractStore):
-    """操作IDと案件IDの対応を持つ、HTTP契約用のメモリ保存先。"""
+    """案件IDの重複を主キーの重複として扱う、HTTP契約用のメモリ保存先。
+
+    操作IDの対応表は持たない。同じ案件IDが既にあれば作らない。
+    """
 
     def __init__(self) -> None:
         super().__init__()
-        self.operations: dict[str, str] = {}
-
-    def case_id_for_operation(self, key: str) -> str:
-        # HTTP契約用の決まったテスト採番。実DBのランダム採番はDB統合で確認する。
-        return self.operations.get(
-            key, "CASE-" + hashlib.sha256(key.encode()).hexdigest()[:8].upper()
-        )
-
-    def create_sample_operation(self, sample: dict) -> tuple[str, bool]:
-        key = sample["operation_key"]
-        if key in self.operations:
-            return self.operations[key], False
-        case_id = self.case_id_for_operation(key)
-        created = self.create_sample_case({**sample, "case_id": case_id})
-        self.operations[key] = case_id
-        return case_id, created
+        self.failures: list[Exception] = []  # 呼ばれた順に投げる例外（検証用）
 
     def create_sample_case(self, sample: dict) -> bool:
+        if self.failures:
+            raise self.failures.pop(0)  # 保存に失敗した操作は、何も残さない
         case_id = sample["case_id"]
         if case_id in self.cases:
             return False
@@ -106,7 +102,7 @@ class SampleCasesContract(unittest.TestCase):
             self.assertEqual(status, 201, body)
             self.assertEqual(
                 body,
-                {"case_id": self.store.case_id_for_operation(key), "created": True},
+                {"case_id": case_id_of(key), "created": True},
             )
             self.assertRegex(body["case_id"], r"^CASE-[0-9A-F]{8}$")
             ids.append(body["case_id"])
@@ -130,3 +126,57 @@ class SampleCasesContract(unittest.TestCase):
         self.assertEqual(body, {"case_id": first["case_id"], "created": False})
         self.assertEqual(len(self.listing()), 1)
         self.assertEqual(send("GET", url)[1], before)  # 保存済みの内容も変わらない
+
+    def test_a_case_id_collision_is_treated_as_a_resend_and_overwrites_nothing(self):
+        # 割り切り: 操作IDの先頭8桁が既存案件のIDと一致すると、再送として扱う。
+        # 既存の案件は書き換えず、新しい案件も作らない。
+        key = op_key(5)
+        self.store.create_sample_case(
+            {
+                **sample_cases.sample_for_operation(op_key(6)),
+                "case_id": case_id_of(key),
+            }
+        )
+        before = send("GET", f"{self.server.base_url}/api/cases/{case_id_of(key)}")[1]
+        status, body = self.create(key)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body, {"case_id": case_id_of(key), "created": False})
+        self.assertEqual(len(self.listing()), 1)
+        after = send("GET", f"{self.server.base_url}/api/cases/{case_id_of(key)}")[1]
+        self.assertEqual(after, before)
+
+    def test_the_same_key_always_gives_the_same_case_id_and_template(self):
+        key = op_key(9)
+        first = sample_cases.sample_for_operation(key)
+        self.assertEqual(first, sample_cases.sample_for_operation(key))
+        self.assertEqual(first["case_id"], case_id_of(key))
+
+    def test_a_busy_store_returns_503_with_retry_after_and_the_retry_creates_one_case(self):
+        key = op_key(4)
+        self.store.failures.append(StoreBusy("検証用"))
+        request = urllib.request.Request(
+            f"{self.server.base_url}/api/sample-cases",
+            headers={"Idempotency-Key": key},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=15)
+        self.assertEqual(caught.exception.code, 503)
+        self.assertEqual(caught.exception.headers["Retry-After"], "1")
+        caught.exception.close()
+        self.assertEqual(self.listing(), [])  # 失敗した操作は何も残さない
+        status, body = self.create(key)  # 同じ操作IDで再試行できる
+        self.assertEqual((status, body["created"]), (201, True))
+        self.assertEqual(len(self.listing()), 1)
+
+    def test_after_an_unexpected_save_failure_the_same_operation_can_be_retried(self):
+        key = op_key(8)
+        self.store.failures.append(RuntimeError("検証用"))
+        status, _ = self.create(key)
+        self.assertEqual(status, 500)
+        self.assertEqual(self.listing(), [])
+        status, body = self.create(key)
+        self.assertEqual(
+            (status, body), (201, {"case_id": case_id_of(key), "created": True})
+        )
+        self.assertEqual(len(self.listing()), 1)

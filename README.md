@@ -100,7 +100,7 @@ bash scripts/seed-demo-cases.sh     # needs only curl; set API_BASE if the API i
 # then open http://localhost:5173/ and reload the page
 ```
 
-The "サンプル案件を作成" button adds one fictional case to the shared list on each click. Each new case has a 13-character ID such as `CASE-12AB34CD`. Retrying the same operation returns the existing case; the next click after success creates another. Stored data grows with each new operation. Public-environment and Aurora DSQL verification is pending. See [the agreed behavior](docs/requirements.md#共有サンプル案件の作成2026-11-20合意動作検証はローカルのみ) and [the deployment and verification steps](docs/development-workflow.md#共有サンプル案件の作成post-apisample-cases).
+The "サンプル案件を作成" button adds one fictional case to the shared list on each click. Each new case has a 13-character ID such as `CASE-12AB34CD`. Retrying the same operation returns the existing case (the case ID is derived from the operation ID, so no dedicated table is needed); the next click after success creates another. Stored data grows with each new operation. Public-environment and Aurora DSQL verification is pending. See [the agreed behavior](docs/requirements.md#共有サンプル案件の作成2026-11-20合意動作検証はローカルのみ) and [the deployment and verification steps](docs/development-workflow.md#共有サンプル案件の作成post-apisample-cases).
 
 Each run of the script adds new cases. To start over, run `docker compose down -v` (it deletes the development database) and `docker compose up -d`. A single case can also be created by hand with `POST /api/intake/cases` (see the API contract below); the first run of the list and the reopening of a case can be tried from the host through the Vite proxy, for example `curl http://localhost:5173/api/cases`.
 

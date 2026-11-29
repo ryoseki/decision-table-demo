@@ -41,7 +41,6 @@ TABLES = [
     "proposal_templates",
     "review_cases",
     "review_questions",
-    "sample_case_operations",
     "shared_config_revisions",
     "shared_proposals",
 ]
@@ -129,13 +128,12 @@ class DevInit(unittest.TestCase):
         self.assertEqual(self.snapshot(), first)  # テーブルも中身も変わらない
 
     def test_old_dev_db_gets_missing_tables_and_keeps_existing_data(self):
-        # DDL更新前に作った開発用DB（定型文・処理済み提案・サンプル案件の操作の対応表が
+        # DDL更新前に作った開発用DB（定型文・処理済み提案が
         # ない）を模す。
         new_tables = {
             "processed_shared_proposals",
             "proposal_templates",
             "proposal_template_migrations",
-            "sample_case_operations",
         }
         with _connect(self.schema) as conn:
             for statement in self.init_dev.extract_ddl():

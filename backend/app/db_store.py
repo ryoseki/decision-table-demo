@@ -22,7 +22,6 @@ from app.domain import (
     CaseNotFound,
     InvalidJudgment,
     JudgmentAlreadyRecorded,
-    StoreBusy,
     new_case_id,
 )
 
@@ -71,10 +70,6 @@ def _dsql_token(endpoint: str, user: str) -> str:
     if user == "admin":
         return client.generate_db_connect_admin_auth_token(endpoint, region)
     return client.generate_db_connect_auth_token(endpoint, region)
-
-
-class _CaseIdCollision(Exception):
-    """短い案件IDの衝突。操作のトランザクションを戻して採番し直す。"""
 
 
 class PostgresCaseStore:
@@ -140,9 +135,10 @@ class PostgresCaseStore:
 
     @with_occ_retry
     def create_sample_case(self, sample: dict[str, Any]) -> bool:
-        """明示IDの架空案件を、テストfixtureに用意するためのhelper。
+        """明示IDの架空案件を1トランザクションで保存する。既存案件には書き込まない。
 
-        アプリの処理からは呼ばない。既存案件には書き込まない。
+        同じ案件IDが既にあれば何も書かず False を返す（サンプル作成の再送防止）。
+        同時の同じ操作は、OCCの競合を再試行したあと False になる。
         """
         with self._connect() as conn:
             return self._insert_sample_case(conn, sample)
@@ -185,53 +181,6 @@ class PostgresCaseStore:
                 (case_id, question_code, answer or "pending", answer),
             )
         return True
-
-    def create_sample_operation(self, sample: dict[str, Any]) -> tuple[str, bool]:
-        """操作と案件を一括保存し、案件IDの衝突時は採番し直す。"""
-        for _ in range(16):
-            try:
-                return self._create_sample_operation(sample)
-            except _CaseIdCollision:
-                continue
-        raise StoreBusy("Could not allocate a short case ID")
-
-    @with_occ_retry
-    def _create_sample_operation(self, sample: dict[str, Any]) -> tuple[str, bool]:
-        key = sample["operation_key"]
-        with self._connect() as conn:
-            existing = conn.execute(
-                "SELECT case_id FROM sample_case_operations WHERE operation_key = %s",
-                (key,),
-            ).fetchone()
-            if existing is not None:
-                return existing[0], False
-            case_id = new_case_id()
-            try:
-                reserved = conn.execute(
-                    "INSERT INTO sample_case_operations (operation_key, case_id)"
-                    " VALUES (%s, %s) ON CONFLICT (operation_key) DO NOTHING",
-                    (key, case_id),
-                ).rowcount
-            except psycopg.errors.UniqueViolation:
-                # 操作IDの重複は ON CONFLICT (operation_key) DO NOTHING で処理済み。
-                # 残る一意制約違反は案件IDの衝突なので、全体を戻して採番し直す。
-                raise _CaseIdCollision from None
-            if reserved != 1:
-                winner = conn.execute(
-                    "SELECT case_id FROM sample_case_operations"
-                    " WHERE operation_key = %s",
-                    (key,),
-                ).fetchone()
-                if winner is None:
-                    # 別要求の確定が現在のスナップショットに見えない場合は再接続。
-                    raise psycopg.errors.SerializationFailure(
-                        "Rechecking the saved operation"
-                    )
-                return winner[0], False
-            if not self._insert_sample_case(conn, {**sample, "case_id": case_id}):
-                # 通常受付の案件IDとの衝突も、対応表を含めて戻す。
-                raise _CaseIdCollision
-            return case_id, True
 
     # --- 再表示 ---------------------------------------------------------------
 

@@ -104,3 +104,20 @@ test("失敗したら、作成できなかったことと再試行できるこ�
   expect(alert.textContent).toContain("retry");
   expect(button().hasAttribute("disabled")).toBe(false);
 });
+
+test("失敗後の再試行は同じ操作IDで送り、成功したあとの押下は新しい操作IDにする", async () => {
+  const api = stubApi({
+    lists: [{ body: [] }, { body: rowsOf(1) }, { body: rowsOf(2) }],
+    posts: [{ status: 503 }, created(1), created(2)],
+  });
+  render(<Harness />);
+  await screen.findByTestId("empty-list");
+  fireEvent.click(button());
+  await screen.findByTestId("sample-error");
+  fireEvent.click(button()); // 再試行
+  await waitFor(() => expect(idsShown()).toEqual([idOf(1)]));
+  expect(api.keys[1]).toBe(api.keys[0]); // 再送は同じ操作ID。サーバーはこれで重複を防ぐ
+  fireEvent.click(button());
+  await waitFor(() => expect(idsShown()).toEqual([idOf(1), idOf(2)]));
+  expect(api.keys[2]).not.toBe(api.keys[0]);
+});

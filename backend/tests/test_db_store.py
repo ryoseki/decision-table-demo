@@ -1954,14 +1954,12 @@ class DbFlow(unittest.TestCase):
     @staticmethod
     def op_key(number):
         """number を4で割った余りの型になる、小文字のUUID（決まった入力）。"""
-        return str(uuid.UUID(int=(number << 64) | number))
+        return str(uuid.UUID(int=(number << 96) | number))
 
-    def case_id_of(self, key):
-        rows = self.rows(
-            "SELECT case_id FROM sample_case_operations WHERE operation_key = %s",
-            (key,),
-        )
-        return rows[0][0] if rows else None
+    @staticmethod
+    def case_id_of(key):
+        """操作IDの先頭8桁から決まる案件ID（テーブルは使わない）。"""
+        return "CASE-" + key[:8].upper()
 
     def create_sample(self, server, key):
         return send(
@@ -2045,6 +2043,55 @@ class DbFlow(unittest.TestCase):
         self.assertIsNone(results[0][1])  # result_code は NULL（未審査）
         self.assertEqual(len(checks), 1)
         self.assertIn(checks[0][2], ("yes", "no"))  # A09は確認待ちではない
+
+    def test_concurrent_requests_with_one_key_save_one_case(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        server = self.sample_server()
+        key = self.op_key(2)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: self.create_sample(server, key), range(8)))
+        self.assertEqual({status for status, _ in results}, {200, 201})
+        self.assertEqual([s for s, _ in results].count(201), 1)  # 作成は1回だけ
+        self.assertEqual({body["case_id"] for _, body in results}, {self.case_id_of(key)})
+        self.expect_sample_rows(1)
+
+    def test_an_occ_conflict_is_retried_and_still_saves_one_case(self):
+        # DSQLのOCC競合（SerializationFailure）を1回起こし、再試行で1件になることを確認する。
+        # 実DSQLでの挙動の確認ではない（ローカルPostgreSQLで競合を模した検証）。
+        server = self.sample_server()
+        key = self.op_key(6)
+        real = db_store.PostgresCaseStore._insert_sample_case
+        calls = []
+
+        def conflict_once(conn, sample):
+            calls.append(1)
+            if len(calls) == 1:
+                raise psycopg.errors.SerializationFailure("検証用")
+            return real(conn, sample)
+
+        with (
+            mock.patch.object(db_retry, "sleep"),
+            mock.patch.object(
+                db_store.PostgresCaseStore, "_insert_sample_case", staticmethod(conflict_once)
+            ),
+        ):
+            status, body = self.create_sample(server, key)
+        self.assertEqual((status, body["created"], len(calls)), (201, True, 2))
+        self.expect_sample_rows(1)
+
+    def test_a_failed_save_leaves_no_partial_case_and_can_be_retried(self):
+        server = self.sample_server()
+        key = self.op_key(1)
+        with mock.patch.object(
+            db_store.PostgresCaseStore, "_insert_sample_case", side_effect=RuntimeError("boom")
+        ):
+            status, _ = self.create_sample(server, key)
+        self.assertGreaterEqual(status, 500)
+        self.expect_sample_rows(0)  # 案件・設問・結果・回答のどれも残らない
+        status, body = self.create_sample(server, key)
+        self.assertEqual((status, body["created"]), (201, True))
+        self.expect_sample_rows(1)
 
 
 if __name__ == "__main__":
