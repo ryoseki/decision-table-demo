@@ -17,7 +17,9 @@ test("初期画面がHTTP 200で、見出しとバンドルが読み込まれる
   const response = await page.goto("/");
   expect(response?.status()).toBe(200);
   // 見出しはReactが描画するため、バンドルのJSが実際に動いたことの確認になる。
-  await expect(page.getByRole("heading", { name: "Fraud Review Demo" })).toBeVisible();
+  // 現行版の確認（previous）は、配布前の版にも使う。英語表記への切り替え前の版（日本語の見出し）と、
+  // 後の版（英語の見出し）のどちらでも通す。切り替え後の版だけになったら、英語だけに戻してよい。
+  await expect(page.getByRole("heading", { name: /Fraud Review Demo|不正審査デモ/ })).toBeVisible();
 
   const scripts = await page
     .locator("script[src]")
