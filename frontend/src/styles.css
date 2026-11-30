@@ -212,6 +212,10 @@ input[type="search"], select { font: inherit; padding: 9px 12px; border: 1px sol
 .retirement { display: grid; gap: 12px; margin-top: 12px; }
 .retirement h4, .retirement h5 { margin: 4px 0; }
 .retirement ul { margin: 4px 0; padding-left: 20px; }
+.text-diff { margin-top: 12px; }
+.text-diff dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 4px 0; }
+.text-diff dt { font-weight: 600; }
+.text-diff dd { margin: 0; }
 .impact-detail, .retired-answer { margin-left: 12px; }
 .retired-questions {margin-top: 16px; padding-top: 8px; border-top: 1px dashed var(--line-strong); }
 .retired-questions li { margin: 8px 0; }

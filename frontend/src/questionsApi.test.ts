@@ -114,6 +114,44 @@ test("廃止案の作成: 廃止対象・参照ルール・廃止できるか・
   });
 });
 
+test("変更案の作成: 変更前後の設問文・参照ルール・既存案件への影響を返す。廃止の可否は持たない", async () => {
+  const before = [{ id: "A13", text: "失効？ / 失効されたか？" }];
+  const after = [{ id: "A13", text: "失効？" }];
+  stubFetch({
+    "POST /api/admin/question-proposals": {
+      status: 201,
+      body: {
+        kind: "update",
+        proposal_id: "u1",
+        before,
+        after,
+        updated: { id: "A13", before_text: "失効？ / 失効されたか？", after_text: "失効？" },
+        references: [{ rule_id: "R01", revision: 2, result_code: "caution" }],
+        impact: {
+          unjudged: [{ case_id: "C1", summary: "概要1", answer: "yes" }],
+          judged: [{ case_id: "C2", summary: "概要2", answer: null, result_code: "no_issue" }],
+        },
+        cascade: [],
+      },
+    },
+  });
+  expect(await createQuestionProposal("Change question A13 to English")).toEqual({
+    kind: "update",
+    proposalId: "u1",
+    before,
+    after,
+    updatedId: "A13",
+    beforeText: "失効？ / 失効されたか？",
+    afterText: "失効？",
+    source: { kind: "mock" },
+    references: [{ ruleId: "R01", revision: 2, result: "Caution" }],
+    impact: {
+      unjudged: [{ caseId: "C1", summary: "概要1", answer: "yes" }],
+      judged: [{ caseId: "C2", summary: "概要2", answer: null, result: "No issue" }],
+    },
+  });
+});
+
 test("廃止の拒否（409）は、サーバーの文言を出す。成功にしない", async () => {
   stubFetch({
     "POST /api/admin/question-proposals/p2/decision": {

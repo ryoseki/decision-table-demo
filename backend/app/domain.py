@@ -119,6 +119,12 @@ def operation_from_receipt(target: str, payload: dict) -> dict:
     if target == "question":
         if payload["op"] == "retire":
             return {"operation": "retire_question", "question_id": payload["target_id"]}
+        if payload["op"] == "update":
+            return {
+                "operation": "update_question",
+                "question_id": payload["target_id"],
+                "text": payload["text"],
+            }
         return {"operation": "add_question", "question": {"text": payload["text"]}}
     if payload["op"] == "remove":
         return {"operation": "remove_rule", "rule_id": payload["rule_id"]}

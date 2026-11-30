@@ -35,7 +35,20 @@ export type RetireProposal = {
   canRetire: boolean;
   impact: { unjudged: ImpactCase[]; judged: ImpactCase[] };
 };
-export type QuestionProposal = AddProposal | RetireProposal;
+/** 変更案。設問文だけを差し替える。参照・影響があっても、Yesで反映できる。 */
+export type UpdateProposal = {
+  kind: "update";
+  proposalId: string;
+  before: DemoQuestion[];
+  after: DemoQuestion[];
+  updatedId: string;
+  beforeText: string;
+  afterText: string;
+  source: GenerationSource;
+  references: RuleReference[];
+  impact: { unjudged: ImpactCase[]; judged: ImpactCase[] };
+};
+export type QuestionProposal = AddProposal | RetireProposal | UpdateProposal;
 export type Decision = "yes" | "no";
 export type DecisionResult = DemoQuestionList & { applied: boolean };
 
@@ -112,13 +125,29 @@ export async function createQuestionProposal(prompt: string, requestId = proposa
     headers: { "Content-Type": "application/json", "Idempotency-Key": requestId },
     body: JSON.stringify(forceAI ? { prompt, force_ai: true } : { prompt }),
   })) as ApiProposal;
+  const toImpact = (c: ApiImpactCase): ImpactCase => ({
+    caseId: c.case_id,
+    summary: c.summary,
+    answer: c.answer,
+    ...(c.result_code === undefined ? {} : { result: resultNameOf(c.result_code) }),
+  });
+  const toReferences = (rows: ApiReference[]): RuleReference[] =>
+    rows.map((r) => ({ ruleId: r.rule_id, revision: r.revision, result: resultNameOf(r.result_code) }));
+  if (b.kind === "update") {
+    return {
+      kind: "update",
+      proposalId: b.proposal_id,
+      before: b.before,
+      after: b.after,
+      updatedId: b.updated.id,
+      beforeText: b.updated.before_text,
+      afterText: b.updated.after_text,
+      source: toSource(b.source),
+      references: toReferences(b.references),
+      impact: { unjudged: b.impact.unjudged.map(toImpact), judged: b.impact.judged.map(toImpact) },
+    };
+  }
   if (b.kind === "retire") {
-    const toImpact = (c: ApiImpactCase): ImpactCase => ({
-      caseId: c.case_id,
-      summary: c.summary,
-      answer: c.answer,
-      ...(c.result_code === undefined ? {} : { result: resultNameOf(c.result_code) }),
-    });
     return {
       kind: "retire",
       proposalId: b.proposal_id,
@@ -127,7 +156,7 @@ export async function createQuestionProposal(prompt: string, requestId = proposa
       retiredId: b.retired.id,
       retiredText: b.retired.text,
       source: toSource(b.source),
-      references: b.references.map((r) => ({ ruleId: r.rule_id, revision: r.revision, result: resultNameOf(r.result_code) })),
+      references: toReferences(b.references),
       canRetire: b.can_retire,
       impact: { unjudged: b.impact.unjudged.map(toImpact), judged: b.impact.judged.map(toImpact) },
     };
@@ -135,13 +164,20 @@ export async function createQuestionProposal(prompt: string, requestId = proposa
   return { proposalId: b.proposal_id, before: b.before, after: b.after, addedId: b.added.id, source: toSource(b.source) };
 }
 
+type ApiReference = { rule_id: string; revision: number; result_code: string };
 type ApiImpactCase = { case_id: string; summary: string; answer: Answer | null; result_code?: string };
 type ApiProposal = { proposal_id: string; before: DemoQuestion[]; after: DemoQuestion[]; source?: unknown } & (
   | { kind?: "add"; added: DemoQuestion }
   | {
+      kind: "update";
+      updated: { id: string; before_text: string; after_text: string };
+      references: ApiReference[];
+      impact: { unjudged: ApiImpactCase[]; judged: ApiImpactCase[] };
+    }
+  | {
       kind: "retire";
       retired: DemoQuestion;
-      references: { rule_id: string; revision: number; result_code: string }[];
+      references: ApiReference[];
       can_retire: boolean;
       impact: { unjudged: ApiImpactCase[]; judged: ApiImpactCase[] };
     }

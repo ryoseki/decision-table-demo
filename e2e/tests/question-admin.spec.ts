@@ -168,3 +168,61 @@ test("設問の廃止案: 現行ルールが参照する設問は、差分に参
   const state = await (await request.get(`${backendUrl}/api/admin/questions`)).json();
   expect(state.questions.find((q: { id: string }) => q.id === "A09").retired).toBeUndefined();
 });
+
+// 設問の変更案の業務E2E。ルールが参照する設問A09（日英併記）を、英語だけの設問文に変更する。
+// 差分で変更前後の文言・参照するルール・既存案件への影響を確認する → Yes で反映（参照があってもブロックしない）→
+// 再読み込みしても残る。案件の保存済みの設問文は変わらない。AIはモック（併記の英語側だけにする固定の規則）。
+// 検証・拒否・競合・定型文の再利用は、API契約テスト（backend/tests/test_question_update.py）と、
+// 画面の部品テスト（frontend/src/QuestionAdmin.test.tsx）で確認する。
+const UPDATE_PROMPT = "Change question A09 to English";
+const A09_BILINGUAL = "Was an API key newly issued during the target period? / 対象期間にAPIキーが新しく発行されたか？";
+const A09_ENGLISH = "Was an API key newly issued during the target period?";
+
+test("設問の変更案: 参照のある設問の文言を、差分と影響を確認して Yes で変更 → 再読み込みでも残り、案件の保存済みの設問文は変わらない", async ({ page, request }) => {
+  const cases = (await (await request.get(`${backendUrl}/api/cases`)).json()) as { case_id: string }[];
+  const caseId = cases[0].case_id;
+  const savedPrompt = async () => {
+    const detail = await (await request.get(`${backendUrl}/api/cases/${caseId}`)).json();
+    return detail.questions.find((q: { question_code: string }) => q.question_code === "A09").prompt;
+  };
+  expect(await savedPrompt()).toBe(A09_BILINGUAL);
+  // 前提: A09が、まだ日英併記のまま（このテストは、同じバックエンドで続けて実行すると、2回目は前提を満たさない）。
+  const initial = await (await request.get(`${backendUrl}/api/admin/questions`)).json();
+  expect(initial.questions.find((q: { id: string }) => q.id === "A09").text).toBe(A09_BILINGUAL);
+  const total = initial.questions.length;
+
+  await page.goto("/#/admin/questions");
+  const current = page.getByRole("region", { name: "Current demo question list" });
+  const row = current.getByTestId("Current demo question list-A09");
+  await expect(row).toContainText(A09_BILINGUAL);
+  await page.getByLabel("Change request (plain language)").fill(UPDATE_PROMPT);
+  await page.getByRole("button", { name: "Create proposal" }).click();
+
+  // 差分: 変更前後の設問文と、参照するルール、既存案件への影響。承認前は一覧が変わらない。
+  await expect(page.getByRole("heading", { name: /Proposed change: update question A09/ })).toBeVisible();
+  await expect(page.getByTestId("text-before")).toHaveText(A09_BILINGUAL);
+  await expect(page.getByTestId("text-after")).toHaveText(A09_ENGLISH);
+  const after = page.getByRole("region", { name: "After (if applied)" });
+  await expect(after.getByTestId("After (if applied)-A09")).toContainText("Updated");
+  await expect(after.getByRole("row")).toHaveCount(total + 1); // 件数もIDも変わらない（見出しの行を足す）
+  for (const rule of ["R01", "R02", "R03"]) await expect(page.getByTestId(`reference-${rule}`)).toBeVisible();
+  await expect(page.getByTestId("update-references")).toContainText("still means the same thing");
+  // 開発用DBの案件はA09を持つので、影響の欄が出る（影響がないときは出ない。部品テストで確認）。
+  await expect(page.getByRole("region", { name: "Impact on existing cases" })).toContainText("Cases without a registered judgment");
+  await expect(row).toContainText(A09_BILINGUAL);
+
+  // 参照があっても、Yes で反映できる。
+  await page.getByRole("button", { name: "Yes" }).click();
+  await expect(page.getByTestId("proposal-notice")).toContainText("text of question A09 updated");
+  await expect(page.getByTestId("proposal-error")).toHaveCount(0);
+  await expect(row).toHaveText(new RegExp(`A09\\s*${A09_ENGLISH.replace("?", "\\?")}$`));
+  await expect(row).not.toContainText("Deactivated");
+  await page.reload();
+  await expect(current.getByTestId("Current demo question list-A09")).not.toContainText("対象期間");
+  const state = await (await request.get(`${backendUrl}/api/admin/questions`)).json();
+  expect(state.questions.find((q: { id: string }) => q.id === "A09")).toEqual({ id: "A09", text: A09_ENGLISH });
+  expect(state.questions).toHaveLength(total);
+
+  // 案件の保存済みの設問文は、変更前のまま。
+  expect(await savedPrompt()).toBe(A09_BILINGUAL);
+});

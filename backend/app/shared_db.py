@@ -20,7 +20,7 @@ DSQL は衝突を検出して失敗させる方式（OCC。SQLSTATE 40001）で�
 import logging
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -41,6 +41,7 @@ from app.question_validation import (
     DemoQuestion,
     ValidatedProposal,
     ValidatedRetirement,
+    ValidatedUpdate,
 )
 from app.rule_store import initial_rules
 from app.rule_validation import (
@@ -290,6 +291,16 @@ class SharedConfigDb:
                     DemoQuestion(q.id, q.text, True) if q.id == target_id else q
                     for q in current.questions
                 )
+            elif payload["op"] == "update":
+                target_id = payload["target_id"]
+                if not any(
+                    q.id == target_id and not q.retired for q in current.questions
+                ):
+                    return ProposalConflict(proposal_id)
+                questions = tuple(
+                    replace(q, text=payload["text"]) if q.id == target_id else q
+                    for q in current.questions
+                )
             else:
                 added = DemoQuestion(payload["id"], payload["text"])
                 if any(q.id == added.id for q in current.questions):
@@ -497,13 +508,19 @@ class DbQuestionStore:
 
     def register(
         self,
-        proposal: ValidatedProposal | ValidatedRetirement,
+        proposal: ValidatedProposal | ValidatedRetirement | ValidatedUpdate,
         *,
         prompt: str | None = None,
     ) -> str:
         payload: dict[str, Any]
         if isinstance(proposal, ValidatedRetirement):
             payload = {"op": "retire", "target_id": proposal.target.id}
+        elif isinstance(proposal, ValidatedUpdate):
+            payload = {
+                "op": "update",
+                "target_id": proposal.target.id,
+                "text": proposal.new_text,
+            }
         else:
             payload = {
                 "op": "add",
@@ -516,7 +533,9 @@ class DbQuestionStore:
         return self._db.register("question", payload)
 
     def register_for_reuse(
-        self, proposal: ValidatedProposal | ValidatedRetirement, prompt: str
+        self,
+        proposal: ValidatedProposal | ValidatedRetirement | ValidatedUpdate,
+        prompt: str,
     ) -> str:
         return self.register(proposal, prompt=prompt)
 

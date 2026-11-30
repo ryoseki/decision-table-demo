@@ -43,6 +43,7 @@
 | 資料を確認できていません | could not be confirmed | 「have not been checked」は使わない（誰も見ていない意味になる） |
 | 採用ルール | adopted rule | |
 | 廃止（設問） | deactivate（状態は Deactivated、差分のバッジは Deactivating） | 保存済みの回答は残るので delete と区別する。「retire」は使わない（依頼文の入力は受け付ける） |
+| 変更（設問文） | update（バッジは Updated、見出しは Proposed change: update question） | 設問IDは変えない。翻訳と意味の変更は区別しない |
 | 削除（ルール） | remove（バッジは Removed） | ルールは実際に削除する |
 | 版 | revision | |
 | 申告内容 | Reported issue | 「Report」は使わない |

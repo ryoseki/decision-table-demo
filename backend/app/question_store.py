@@ -22,9 +22,10 @@ from app.question_validation import (
     DemoQuestion,
     ValidatedProposal,
     ValidatedRetirement,
+    ValidatedUpdate,
 )
 
-Proposal = ValidatedProposal | ValidatedRetirement
+Proposal = ValidatedProposal | ValidatedRetirement | ValidatedUpdate
 
 # 未承認の提案を持つ上限（メモリを使い切らないため。超えたら古いものから捨てる）。
 MAX_PENDING_PROPOSALS = 50
@@ -99,6 +100,19 @@ def initial_questions() -> tuple[DemoQuestion, ...]:
     return tuple(DemoQuestion(i, t) for i, t in _INITIAL)
 
 
+def _receipt_of(proposal: Proposal) -> dict[str, str]:
+    """反映した提案の記録（定型文の操作の元）。"""
+    if isinstance(proposal, ValidatedRetirement):
+        return {"op": "retire", "target_id": proposal.target.id}
+    if isinstance(proposal, ValidatedUpdate):
+        return {
+            "op": "update",
+            "target_id": proposal.target.id,
+            "text": proposal.new_text,
+        }
+    return {"op": "add", "text": proposal.added.text}
+
+
 class InMemoryQuestionStore:
     def __init__(self, templates: Any = None) -> None:
         # templates があれば、Yesで反映した依頼文と操作を、同じロックの中で登録する。
@@ -169,11 +183,7 @@ class InMemoryQuestionStore:
             self._questions = proposal.after
             self._revision += 1
             if self._templates is not None and prompt is not None:
-                receipt = (
-                    {"op": "retire", "target_id": proposal.target.id}
-                    if isinstance(proposal, ValidatedRetirement)
-                    else {"op": "add", "text": proposal.added.text}
-                )
+                receipt = _receipt_of(proposal)
                 self._templates.save(
                     "question", prompt, operation_from_receipt("question", receipt)
                 )
