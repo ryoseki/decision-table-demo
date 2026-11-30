@@ -173,8 +173,8 @@ input[type="search"], select { font: inherit; padding: 9px 12px; border: 1px sol
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .btn-secondary { background: #fff; color: var(--accent); }
 .notice-ok { margin: 8px 0; padding: 8px 12px; border-left: 4px solid var(--accent); background: var(--accent-soft); font-weight: 700; }
-.proposal { margin: 16px 0; padding: 12px; border: 2px solid var(--accent); border-radius: var(--radius); background: var(--surface); }
-.diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+.proposal { margin: 16px 0; padding: 12px; border: 2px solid var(--accent); border-radius: var(--radius); background: var(--surface); overflow-x: auto; }
+.diff { display: grid; grid-template-columns: repeat(2, minmax(440px, 1fr)); gap: 12px; margin-top: 8px; }
 .question-table th, .question-table td { padding: 8px 12px; }
 .target-badge { display: inline-block; margin: 0 0 8px; padding: 2px 10px; border: 1px solid var(--accent); border-radius: 999px; background: var(--accent-soft); font-weight: 600; }
 .condition { white-space: nowrap; }
@@ -222,7 +222,7 @@ input[type="search"], select { font: inherit; padding: 9px 12px; border: 1px sol
 .confirm-actions { display: flex; gap: 12px; }
 .current-list { margin-top: 24px; }
 @media (max-width: 720px) {
-  .diff { grid-template-columns: minmax(0, 1fr); }
+  .diff { grid-template-columns: minmax(440px, 1fr); }
 }
 
 .outcome { display: inline-flex; align-items: center; gap: 6px; }
