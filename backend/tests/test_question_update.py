@@ -174,8 +174,7 @@ class TestUpdateDecision(RetirementTestCase):
 
     def test_yes_keeps_the_saved_case_text_and_answers_and_results(self) -> None:
         cases_before = {
-            case_id: self.get_case(case_id)
-            for case_id in (self.unjudged, self.judged)
+            case_id: self.get_case(case_id) for case_id in (self.unjudged, self.judged)
         }
         _, proposal = self.propose(CHANGE_A13)
         self.decide(proposal["proposal_id"], "yes")

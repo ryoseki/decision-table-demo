@@ -307,7 +307,9 @@ class TestQuestionRequest(unittest.TestCase):
         self.assertIn("Only questions in the current list can be changed", system)
 
     def test_update_output_is_returned_as_is_for_the_server_validation(self) -> None:
-        raw = '{"operation": "update_question", "question_id": "A12", "text": "English?"}'
+        raw = (
+            '{"operation": "update_question", "question_id": "A12", "text": "English?"}'
+        )
         proposer = BedrockQuestionProposer(SETTINGS, FakeClient(reply(raw)))
         self.assertEqual(
             proposer.generate("A12を英語に変更", CURRENT),
