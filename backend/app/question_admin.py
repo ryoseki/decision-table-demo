@@ -36,6 +36,7 @@ from app.question_validation import (
     DemoQuestion,
     ValidatedProposal,
     ValidatedRetirement,
+    ValidatedUpdate,
     find_case_impact,
     find_rule_references,
     next_question_id,
@@ -71,7 +72,9 @@ class QuestionStore(Protocol):
 
     def snapshot(self) -> tuple[int, tuple[DemoQuestion, ...]]: ...
 
-    def register(self, proposal: ValidatedProposal | ValidatedRetirement) -> str: ...
+    def register(
+        self, proposal: ValidatedProposal | ValidatedRetirement | ValidatedUpdate
+    ) -> str: ...
 
     def approve(
         self,
@@ -212,21 +215,51 @@ def _references_of(request: Request, store: Any) -> Callable[[str], tuple[str, .
     return references
 
 
+def _impact_body(
+    question_id: str, request: Request, store: Any
+) -> tuple[list[dict], dict[str, list[dict]]]:
+    """設問を参照する現行ルールと、既存案件への影響（廃止案と変更案で共通）。"""
+    references = find_rule_references(question_id, _current_rules(request, store))
+    cases = [store.get_case(row["case_id"]) for row in store.list_cases()]
+    return references, find_case_impact(question_id, cases)
+
+
 def _retirement_body(
     proposal: ValidatedRetirement, request: Request, store: Any
 ) -> dict[str, Any]:
     """廃止案の差分。参照先のルールと、既存案件への影響を示す。何も変更しない。"""
     question_id = proposal.target.id
-    references = find_rule_references(question_id, _current_rules(request, store))
-    cases = [store.get_case(row["case_id"]) for row in store.list_cases()]
+    references, impact = _impact_body(question_id, request, store)
     return {
         "kind": "retire",
         "retired": {"id": question_id, "text": proposal.target.text},
         # 参照が1件以上あれば、Yesでも廃止しない。
         "references": references,
         "can_retire": not references,
-        "impact": find_case_impact(question_id, cases),
+        "impact": impact,
         # ルール・案件は、この操作では変更しない（連鎖して変えない）。
+        "cascade": [],
+    }
+
+
+def _update_body(
+    proposal: ValidatedUpdate, request: Request, store: Any
+) -> dict[str, Any]:
+    """変更案の差分。変更前後の設問文と、参照先・案件への影響を示す。何も変更しない。
+
+    廃止と違い、参照があってもブロックしない（利用者が差分と影響を見てYes／Noで決める）。
+    """
+    question_id = proposal.target.id
+    references, impact = _impact_body(question_id, request, store)
+    return {
+        "kind": "update",
+        "updated": {
+            "id": question_id,
+            "before_text": proposal.target.text,
+            "after_text": proposal.new_text,
+        },
+        "references": references,
+        "impact": impact,
         "cascade": [],
     }
 
@@ -416,6 +449,8 @@ def create_proposal(body: ProposalRequest, request: Request) -> dict[str, Any]:
     detail: dict[str, Any]
     if isinstance(proposal, ValidatedRetirement):
         detail = _retirement_body(proposal, request, _case_side(request))
+    elif isinstance(proposal, ValidatedUpdate):
+        detail = _update_body(proposal, request, _case_side(request))
     else:
         detail = {
             "kind": "add",

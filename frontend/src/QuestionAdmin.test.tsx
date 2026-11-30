@@ -803,3 +803,183 @@ test("Noでは、定型文の一覧を取得し直さない", async () => {
   await waitFor(() => expect(screen.queryByTestId("proposal")).toBeNull());
   expect(spy.mock.calls.filter(([url]) => url === templatePath)).toHaveLength(1);
 });
+
+// ---- 設問の変更案 --------------------------------------------------------------------------------------
+
+const UPDATE_PROMPT = "Change question A13 to English";
+const A13_BILINGUAL = { id: "A13", text: "Was an API key revoked? / APIキーが失効されたか？" };
+const A13_ENGLISH = { id: "A13", text: "Was an API key revoked?" };
+const withBilingual = [...baseQuestions, A13_BILINGUAL];
+const updatedAfter = [...baseQuestions, A13_ENGLISH];
+const updateBody = (over: Record<string, unknown> = {}) => ({
+  kind: "update",
+  proposal_id: "u1",
+  base_revision: 2,
+  before: withBilingual,
+  after: updatedAfter,
+  updated: { id: "A13", before_text: A13_BILINGUAL.text, after_text: A13_ENGLISH.text },
+  references: [{ rule_id: "R01", revision: 2, result_code: "caution" }],
+  impact: {
+    unjudged: [{ case_id: "CASE-U1", summary: "未登録の架空案件", answer: "yes" }],
+    judged: [{ case_id: "CASE-J1", summary: "Registeredの架空案件", answer: "no", result_code: "no_issue" }],
+  },
+  cascade: [],
+  mock: true,
+  ...over,
+});
+const updateRoutes = (body = updateBody()): Routes => ({
+  "GET /api/admin/questions": { body: listBody(withBilingual, 2) },
+  "POST /api/admin/question-proposals": { status: 201, body },
+});
+
+async function createUpdate() {
+  await screen.findByText(A13_BILINGUAL.text);
+  fireEvent.change(screen.getByLabelText("Change request (plain language)"), { target: { value: UPDATE_PROMPT } });
+  fireEvent.click(screen.getByRole("button", { name: "Create proposal" }));
+  return screen.findByTestId("proposal");
+}
+
+test("変更案: 見出しと、変更前後の設問文を並べて示す。対象行に「更新」ラベルを付け、現行の一覧は変わらない", async () => {
+  stubFetch(updateRoutes());
+  render(<QuestionAdmin />);
+  const proposal = await createUpdate();
+  expect(within(proposal).getByRole("heading", { name: /Proposed change: update question A13/ })).toBeTruthy();
+  expect(screen.getByTestId("text-before").textContent).toBe(A13_BILINGUAL.text);
+  expect(screen.getByTestId("text-after").textContent).toBe(A13_ENGLISH.text);
+  const before = within(proposal).getByRole("region", { name: "Before (current)" });
+  const after = within(proposal).getByRole("region", { name: "After (if applied)" });
+  expect(rowsOf(before)).toBe(13);
+  expect(rowsOf(after)).toBe(13); // IDも件数も変わらない
+  const row = within(after).getByTestId("After (if applied)-A13");
+  expect(row.className).toContain("row-added");
+  expect(within(row).getByText("Updated")).toBeTruthy();
+  expect(row.textContent).toContain(A13_ENGLISH.text);
+  expect(within(before).queryByText("Updated")).toBeNull();
+  // 承認前は、現行の一覧が変わらない。
+  expect(within(current()).getByTestId("Current demo question list-A13").textContent).toContain(A13_BILINGUAL.text);
+  expect(within(current()).queryByText("Updated")).toBeNull();
+});
+
+test("変更案: 参照するルールがあっても警告でブロックせず、Yesを押せる。ルールはIDで参照し続けると示す", async () => {
+  stubFetch(updateRoutes());
+  render(<QuestionAdmin />);
+  await createUpdate();
+  const row = screen.getByTestId("reference-R01");
+  expect(row.textContent).toContain("R01");
+  expect(row.textContent).toContain("2");
+  expect(row.textContent).toContain("Caution");
+  const note = screen.getByTestId("update-references");
+  expect(note.textContent).toContain("1 rule references question A13");
+  expect(note.textContent).toContain("still means the same thing");
+  expect(screen.queryByTestId("retire-blocked")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect((screen.getByRole("button", { name: "Yes" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("変更案: 参照するルールが2件以上のときは、複数形で件数を示す", async () => {
+  stubFetch(
+    updateRoutes(
+      updateBody({
+        references: [
+          { rule_id: "R01", revision: 2, result_code: "caution" },
+          { rule_id: "R02", revision: 1, result_code: "no_issue" },
+        ],
+      }),
+    ),
+  );
+  render(<QuestionAdmin />);
+  await createUpdate();
+  expect(screen.getByTestId("reference-R01")).toBeTruthy();
+  expect(screen.getByTestId("reference-R02").textContent).toContain("No issue");
+  expect(screen.getByTestId("update-references").textContent).toContain("2 rules reference question A13");
+});
+
+test("変更案: 影響を受ける案件を、判定未登録と判定登録済みに分けて示す。案件の保存済みの設問文は変わらないと示す", async () => {
+  stubFetch(updateRoutes());
+  render(<QuestionAdmin />);
+  await createUpdate();
+  const impact = screen.getByRole("region", { name: "Impact on existing cases" });
+  expect(impact.textContent).toContain("Cases without a registered judgment (1)");
+  expect(impact.textContent).toContain("Cases with a registered judgment (1)");
+  expect(impact.textContent).toContain("Cases keep the question text saved when they were received");
+  expect(screen.getByTestId("impact-CASE-U1").textContent).toContain("Saved answer: Yes");
+  expect(screen.getByTestId("impact-CASE-J1").textContent).toContain("Result at registration: No issue");
+  expect(screen.getByTestId("no-cascade")).toBeTruthy();
+});
+
+test("変更案: 影響を受ける案件がなければ、影響の欄を出さない（参照するルールがないことは示す）", async () => {
+  stubFetch(updateRoutes(updateBody({ references: [], impact: { unjudged: [], judged: [] } })));
+  render(<QuestionAdmin />);
+  await createUpdate();
+  expect(screen.getByRole("region", { name: "Rules that reference it" }).textContent).toContain("No current rule references question A13");
+  expect(screen.queryByTestId("update-references")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Impact on existing cases" })).toBeNull();
+  expect(screen.getByTestId("text-diff")).toBeTruthy(); // 差分は出る
+  expect((screen.getByRole("button", { name: "Yes" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("変更案: 案件が片方だけでも、影響の欄を出す", async () => {
+  stubFetch(updateRoutes(updateBody({ impact: { unjudged: [], judged: [{ case_id: "CASE-J1", summary: "架空", answer: "no", result_code: "caution" }] } })));
+  render(<QuestionAdmin />);
+  await createUpdate();
+  const impact = screen.getByRole("region", { name: "Impact on existing cases" });
+  expect(impact.textContent).toContain("Cases without a registered judgment (0)");
+  expect(impact.textContent).toContain("Cases with a registered judgment (1)");
+});
+
+test("変更案 Yes: 設問文を反映し、一覧のA13を新しい文言にする（廃止の印は付かない）。決定にyesを送る", async () => {
+  const spy = stubFetch({
+    ...updateRoutes(),
+    "POST /api/admin/question-proposals/u1/decision": { body: { applied: true, ...listBody(updatedAfter, 3) } },
+  });
+  render(<QuestionAdmin />);
+  await createUpdate();
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  await waitFor(() => expect(screen.queryByTestId("proposal")).toBeNull());
+  expect(screen.getByTestId("proposal-notice").textContent).toContain("Applied to the demo question list (text of question A13 updated");
+  expect(rowsOf(current())).toBe(13);
+  const row = within(current()).getByTestId("Current demo question list-A13");
+  expect(row.textContent).toContain(A13_ENGLISH.text);
+  expect(row.textContent).not.toContain("APIキー");
+  expect(within(row).queryByText("Deactivated")).toBeNull();
+  const decision = spy.mock.calls.find(([url]) => String(url).endsWith("/decision"));
+  expect(JSON.parse(String(decision?.[1]?.body))).toEqual({ decision: "yes" });
+});
+
+test("変更案 No: 現行の一覧は変わらず、「変更案は反映していません」と示す。決定にnoを送る", async () => {
+  const spy = stubFetch({
+    ...updateRoutes(),
+    "POST /api/admin/question-proposals/u1/decision": { body: { applied: false, ...listBody(withBilingual, 2) } },
+  });
+  render(<QuestionAdmin />);
+  await createUpdate();
+  fireEvent.click(screen.getByRole("button", { name: "No" }));
+  await waitFor(() => expect(screen.queryByTestId("proposal")).toBeNull());
+  expect(screen.getByTestId("proposal-notice").textContent).toContain("This update proposal was not applied");
+  expect(within(current()).getByTestId("Current demo question list-A13").textContent).toContain(A13_BILINGUAL.text);
+  const decision = spy.mock.calls.find(([url]) => String(url).endsWith("/decision"));
+  expect(JSON.parse(String(decision?.[1]?.body))).toEqual({ decision: "no" });
+});
+
+test("変更案 Yes が基準の版の変更（409）で拒否されたら、成功と言わず、プレビューを閉じて最新の一覧を取り直す", async () => {
+  const spy = stubFetch({
+    ...updateRoutes(),
+    "POST /api/admin/question-proposals/u1/decision": { status: 409, body: { detail: "The list had changed, so nothing was applied" } },
+  });
+  render(<QuestionAdmin />);
+  await createUpdate();
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  expect((await screen.findByTestId("proposal-error")).textContent).toContain("nothing was applied");
+  expect(screen.queryByTestId("proposal")).toBeNull();
+  expect(screen.queryByTestId("proposal-notice")).toBeNull();
+  const listCalls = () => spy.mock.calls.filter(([url, init]) => String(url).endsWith("/api/admin/questions") && (init?.method ?? "GET") === "GET").length;
+  await waitFor(() => expect(listCalls()).toBe(2)); // 開いたときと、409のあとの取り直し
+});
+
+test("変更案: 追加案・廃止案には、変更の差分は出ない", async () => {
+  stubFetch(retireRoutes());
+  render(<QuestionAdmin />);
+  await createRetirement();
+  expect(screen.queryByTestId("text-diff")).toBeNull();
+  expect(screen.queryByTestId("update-detail")).toBeNull();
+});

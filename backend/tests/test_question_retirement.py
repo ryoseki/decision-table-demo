@@ -78,7 +78,8 @@ class RetirementTestCase(unittest.TestCase):
         # R01はA09を参照する。どのルールもA13は参照しない。
         self.cases.rule_rows = [rule_row("R01", 1, "A01", "A09")]
         self.questions = InMemoryQuestionStore()
-        server = _Server(make_app(self.cases, self.questions))
+        self.app = make_app(self.cases, self.questions)
+        server = _Server(self.app)
         server.__enter__()
         self.addCleanup(server.__exit__, None, None, None)
         self.base = server.base_url

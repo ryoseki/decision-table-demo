@@ -298,6 +298,24 @@ class TestQuestionRequest(unittest.TestCase):
         self.assertIn("A12: 設問12？", user_text)
         self.assertIn('"A13"', call["system"][0]["text"])  # 追加してよいID
 
+    def test_instructions_describe_the_update_operation(self) -> None:
+        client = FakeClient(reply(add_question_json()))
+        BedrockQuestionProposer(SETTINGS, client).generate("A12を英語に変更", CURRENT)
+        system = client.calls[0]["system"][0]["text"]
+        self.assertIn('"operation": "update_question"', system)
+        self.assertIn('"question_id"', system)
+        self.assertIn("Only questions in the current list can be changed", system)
+
+    def test_update_output_is_returned_as_is_for_the_server_validation(self) -> None:
+        raw = (
+            '{"operation": "update_question", "question_id": "A12", "text": "English?"}'
+        )
+        proposer = BedrockQuestionProposer(SETTINGS, FakeClient(reply(raw)))
+        self.assertEqual(
+            proposer.generate("A12を英語に変更", CURRENT),
+            {"operation": "update_question", "question_id": "A12", "text": "English?"},
+        )
+
     def test_output_in_a_code_fence_is_accepted(self) -> None:
         fenced = f"```json\n{add_question_json()}\n```"
         proposer = BedrockQuestionProposer(SETTINGS, FakeClient(reply(fenced)))

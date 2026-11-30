@@ -13,6 +13,7 @@ from app.domain import InvalidProposal
 
 OPERATION_ADD = "add_question"
 OPERATION_RETIRE = "retire_question"
+OPERATION_UPDATE = "update_question"
 MAX_TEXT_LENGTH = 200
 
 _ID_PATTERN = re.compile(r"A[0-9]{2}")
@@ -54,6 +55,23 @@ class ValidatedRetirement:
         )
 
 
+@dataclass(frozen=True)
+class ValidatedUpdate:
+    """検証済みの変更案。対象の設問の設問文だけを差し替える（IDと廃止の状態は変えない）。"""
+
+    base_revision: int
+    base: tuple[DemoQuestion, ...]
+    target: DemoQuestion
+    new_text: str
+
+    @property
+    def after(self) -> tuple[DemoQuestion, ...]:
+        return tuple(
+            replace(q, text=self.new_text) if q.id == self.target.id else q
+            for q in self.base
+        )
+
+
 def next_question_id(current: tuple[DemoQuestion, ...]) -> str:
     numbers = [int(q.id[1:]) for q in current if _ID_PATTERN.fullmatch(q.id)]
     return f"A{max(numbers, default=0) + 1:02d}"
@@ -75,6 +93,44 @@ def _validate_retirement(
     if target.retired:
         raise InvalidProposal(f"Question {question_id} is already deactivated")
     return ValidatedRetirement(base_revision, current, target)
+
+
+def _clean_text(text: Any) -> str:
+    """設問文の検証（追加と変更で共通）。空でなく、長さ上限内で、制御文字を含まない。"""
+    if not isinstance(text, str) or text.strip() == "":
+        raise InvalidProposal("The question text is empty")
+    text = text.strip()
+    if len(text) > MAX_TEXT_LENGTH or any(ord(c) < 32 for c in text):
+        raise InvalidProposal(
+            "The question text is too long or contains control characters"
+        )
+    return text
+
+
+def _validate_update(
+    raw: dict, current: tuple[DemoQuestion, ...], base_revision: int
+) -> ValidatedUpdate:
+    if set(raw) != {"operation", "question_id", "text"}:
+        raise InvalidProposal(
+            "The AI output format is invalid (operation, question_id and text are "
+            "required)"
+        )
+    question_id = raw["question_id"]
+    if not isinstance(question_id, str) or not _ID_PATTERN.fullmatch(question_id):
+        raise InvalidProposal("The question ID format is invalid (example: A13)")
+    target = next((q for q in current if q.id == question_id), None)
+    if target is None:
+        raise InvalidProposal(f"Question {question_id} does not exist")
+    if target.retired:
+        raise InvalidProposal(f"Question {question_id} is deactivated")
+    text = _clean_text(raw["text"])
+    if text == target.text:
+        raise InvalidProposal(f"The new text is the same as question {question_id}")
+    if any(q.text == text for q in current):
+        raise InvalidProposal(
+            "A question with the same text already exists (duplicate)"
+        )
+    return ValidatedUpdate(base_revision, current, target, text)
 
 
 def find_rule_references(question_id: str, rules: list[dict]) -> list[dict]:
@@ -123,10 +179,12 @@ def find_case_impact(question_id: str, cases: list[dict]) -> dict[str, list[dict
 
 def validate_model_output(
     raw: Any, current: tuple[DemoQuestion, ...], base_revision: int
-) -> ValidatedProposal | ValidatedRetirement:
+) -> ValidatedProposal | ValidatedRetirement | ValidatedUpdate:
     """形式・ID・重複・対象を確かめる。不正なら InvalidProposal（理由つき）。"""
     if isinstance(raw, dict) and raw.get("operation") == OPERATION_RETIRE:
         return _validate_retirement(raw, current, base_revision)
+    if isinstance(raw, dict) and raw.get("operation") == OPERATION_UPDATE:
+        return _validate_update(raw, current, base_revision)
     if not isinstance(raw, dict) or set(raw) != {"operation", "question"}:
         raise InvalidProposal(
             "The AI output format is invalid (operation and question are required)"
@@ -143,13 +201,7 @@ def validate_model_output(
     question_id, text = question["id"], question["text"]
     if not isinstance(question_id, str) or not _ID_PATTERN.fullmatch(question_id):
         raise InvalidProposal("The question ID format is invalid (example: A13)")
-    if not isinstance(text, str) or text.strip() == "":
-        raise InvalidProposal("The question text is empty")
-    text = text.strip()
-    if len(text) > MAX_TEXT_LENGTH or any(ord(c) < 32 for c in text):
-        raise InvalidProposal(
-            "The question text is too long or contains control characters"
-        )
+    text = _clean_text(text)
     if any(q.id == question_id for q in current):
         raise InvalidProposal(f"Question {question_id} already exists (duplicate)")
     if any(q.text == text for q in current):

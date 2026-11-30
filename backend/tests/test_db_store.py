@@ -31,7 +31,7 @@ from app.domain import (
     QuestionBaseChanged,
     StoreBusy,
 )
-from app.question_validation import validate_model_output
+from app.question_validation import DemoQuestion, validate_model_output
 from app.rule_matching import (
     Answer,
     ConditionState,
@@ -1117,6 +1117,91 @@ class DbFlow(unittest.TestCase):
         self.assertEqual(restored.config_revision, 3)
         self.assertTrue(first.snapshot()[1][-1].retired)
         self.assertEqual(first.snapshot()[1][-1].id, "A13")
+
+    def _update_question_proposal(self, store, question_id, text, prompt=None):
+        revision, questions = store.snapshot()
+        proposal = validate_model_output(
+            {
+                "operation": "update_question",
+                "question_id": question_id,
+                "text": text,
+            },
+            questions,
+            revision,
+        )
+        if prompt is None:
+            return store.register(proposal)
+        return store.register_for_reuse(proposal, prompt)
+
+    def test_approved_question_update_changes_only_the_text_and_is_reusable(self):
+        def connect():
+            return _connect(self.schema)
+
+        db = SharedConfigDb(connect, reuse_enabled=True)
+        store = DbQuestionStore(db)
+        templates = PostgresProposalTemplates(connect)
+        templates.bootstrap()
+        before_revision, before = store.snapshot()
+        case_id, _ = self.intake("456")
+        saved_sql = (
+            "SELECT question_code, prompt FROM case_questions WHERE case_id = %s"
+            " ORDER BY question_code"
+        )
+        saved = self.rows(saved_sql, (case_id,))
+        master = self.rows(
+            "SELECT question_code, prompt FROM review_questions ORDER BY question_code"
+        )
+        self.assertEqual(len(saved), 12)
+        identifier = self._update_question_proposal(
+            store, "A03", "架空の英語だけの設問？", prompt="架空の変更依頼"
+        )
+        # 承認前は、一覧も版も変わらない。
+        self.assertEqual(store.snapshot(), (before_revision, before))
+        revision, after = store.approve(identifier)
+        self.assertEqual(revision, before_revision + 1)
+        self.assertEqual(
+            after,
+            tuple(
+                DemoQuestion(q.id, "架空の英語だけの設問？", q.retired)
+                if q.id == "A03"
+                else q
+                for q in before
+            ),
+        )
+        # 別の保存先（新しい接続）からも同じ一覧が見える。
+        self.assertEqual(DbQuestionStore(SharedConfigDb(connect)).snapshot()[1], after)
+        # 案件に保存済みの設問文と、設問マスターは、書き換わらない。
+        self.assertEqual(self.rows(saved_sql, (case_id,)), saved)
+        self.assertEqual(
+            self.rows(
+                "SELECT question_code, prompt FROM review_questions"
+                " ORDER BY question_code"
+            ),
+            master,
+        )
+        # 反映した操作が、定型文として登録される。
+        self.assertEqual(
+            templates.lookup("question", "架空の変更依頼"),
+            {
+                "operation": "update_question",
+                "question_id": "A03",
+                "text": "架空の英語だけの設問？",
+            },
+        )
+        # 提案は1回で使い切る。
+        with self.assertRaises(ProposalNotFound):
+            store.approve(identifier)
+
+    def test_question_update_is_refused_when_the_base_revision_changed(self):
+        db = SharedConfigDb(lambda: _connect(self.schema))
+        store = DbQuestionStore(db)
+        stale = self._update_question_proposal(store, "A03", "架空の設問その1？")
+        other = self._update_question_proposal(store, "A04", "架空の設問その2？")
+        store.approve(other)
+        before = store.snapshot()
+        with self.assertRaises(ProposalConflict):
+            store.approve(stale)
+        self.assertEqual(store.snapshot(), before)
 
     # --- 共有設定・利用枠の同時操作 -------------------------------------------------
 

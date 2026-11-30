@@ -367,6 +367,11 @@ question with the same meaning, both answerable with Yes or No.
 - Deactivate a question: {{"operation": "retire_question", \
 "question_id": "ID of the question to deactivate"}}
   Only questions in the current list can be deactivated.
+- Change the text of a question: {{"operation": "update_question", \
+"question_id": "ID of the question to change", "text": "new question text"}}
+  Only questions in the current list can be changed. The ID does not change. \
+Write the new text as a question answerable with Yes or No. Do not use this \
+to add a new question.
 - A request that is neither of the above: {{"operation": "none", "question": {{}}}}
 """
 
