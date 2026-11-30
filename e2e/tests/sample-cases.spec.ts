@@ -95,4 +95,16 @@ test("空の一覧からボタンを押すたびに共有サンプル案件が1�
   await page.goto("/#/");
   await expect(page.getByRole("heading", { name: "Cases to review" })).toBeVisible();
   await expect.poll(() => totalShown(page)).toBe(CLICKS);
+
+  // 同じ操作ID（Idempotency-Key）の再送は、案件を増やさず200で同じ案件IDを返す。
+  const key = "0badc0de-0000-4000-8000-000000000001";
+  const send = () =>
+    request.post(`${EMPTY_BACKEND}/api/sample-cases`, { headers: { "Idempotency-Key": key }, data: {} });
+  const first = await send();
+  expect(first.status()).toBe(201);
+  const again = await send();
+  expect(again.status()).toBe(200);
+  expect(await again.json()).toEqual({ case_id: "CASE-0BADC0DE", created: false });
+  const after = (await (await request.get(`${EMPTY_BACKEND}/api/cases`)).json()) as unknown[];
+  expect(after).toHaveLength(CLICKS + 1); // 再送では増えない
 });

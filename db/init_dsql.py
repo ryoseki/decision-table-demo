@@ -36,12 +36,11 @@ IAM_ROLE_ARN = re.compile(r"arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,51
 APP_WRITE_TABLES = ("review_cases", "case_questions", "case_results", "case_checks")
 APP_READ_TABLES = ("review_questions",)
 # 公開デモの共有データ。承認結果は追記だけ（UPDATE・DELETEなし）。承認で追加したルールは
-# decision_rules に不変の行として足す。操作IDと案件IDの対応も追記だけにする。
+# decision_rules に不変の行として足す。
 APP_APPEND_TABLES = (
     "shared_config_revisions",
     "decision_rules",
     "ai_usage_requests",
-    "sample_case_operations",
 )
 # 未処理の提案と日別の件数は、消費・期限切れの削除のため DELETE も付ける。
 APP_DELETE_TABLES = ("shared_proposals", "ai_usage_counters")

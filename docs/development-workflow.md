@@ -168,7 +168,7 @@ Bedrockを呼ぶ公開構成では、Aurora DSQLで、IP別5回と全体25回の
 | 422 | 操作IDの欠落・重複・形式違反 |
 | 503 | DB未設定、保存時の混雑、採番の再試行上限 |
 
-- ローカルは`db/init_dev.py`が既存データを保持して不足テーブルを追加する（既存テーブルの定義や初期データの更新は適用しない）。公開環境は、`sample_case_operations`のDDLと、アプリロールへの同表のSELECT・INSERT権限（`db/init_dsql.py`の対象テーブル）を適用してから配布する。AWS側の操作は利用者が行う。
+- ローカルは`db/init_dev.py`が既存データを保持して不足テーブルを追加する（既存テーブルの定義や初期データの更新は適用しない）。公開環境に、サンプル作成のための追加のDDLや権限は要らない（案件の受付と同じ4表だけに書き込む）。再送を見分ける専用テーブル`sample_case_operations`は廃止した。ローカルの開発DBに残った同名のテーブルは使われず、不要なら`DROP TABLE`で削除できる。旧方式で作成したサンプルの案件IDと判定は変更しない。
 - 既存のCloudFront・WAF・OAC・エッジ関数と予約済み同時実行数3を維持し、`Idempotency-Key`を既存のヘッダー転送で渡す。書き込みガードには固定経路`POST /api/sample-cases`を許可する。
 - この経路専用のレート制限と自動削除はない（要否は未決）。保存量と処理費用は新しい操作の回数に応じて増える。AIを呼ばないため、AIの利用枠は消費しない。
 - 確認状況: API契約・部品・E2E・ローカルPostgreSQLのDB統合テストで確認済み。公開環境と実Aurora DSQLでの追加DDL・権限・ON CONFLICT・OCC・費用は未確認。公開前に、実際の公開URL（CloudFront・OAC・エッジを通る経路）で、次を少数の操作で確認する。
@@ -180,7 +180,7 @@ Bedrockを呼ぶ公開構成では、Aurora DSQLで、IP別5回と全体25回の
 
 AWSの作成・変更は、利用者本人が内容を確認し、1ブロックずつ実行します（実在のIDは出力・チャットに貼らない）。CloudFrontは`us-east-1`、Lambdaは`ap-northeast-1`です。
 
-1. 読み取り構成のまま、Aurora DSQLに追加テーブルのDDL（共有設定・提案・利用枠・依頼ID・`sample_case_operations`）を1文ずつ適用し、アプリロールの権限を反映する。既存の案件・判定・ルールは保持する。
+1. 読み取り構成のまま、Aurora DSQLに追加テーブルのDDL（共有設定・提案・利用枠・依頼ID）を1文ずつ適用し、アプリロールの権限を反映する。既存の案件・判定・ルールは保持する。
 2. **第1段階（読み取り構成のまま、候補を配布する）**: Lambdaに`AI_PROVIDER=bedrock`、モデルとリージョン、`DSQL_ENDPOINT`とDB接続設定、シークレット`AI_QUOTA_HMAC_KEY`を設定する。実行ロールのBedrock権限は対象モデルの呼び出しに絞る。CDで配布し、エイリアスの版のdescriptionが`…;guard=1;viewerip=1`で終わることを読み取りで確認する。
 3. **第2段階の準備（まだ公開しない）**: ZIPの中の`edge/viewer-ip.js`を新しい空のディレクトリへ取り出し、`manifest.json`の`edge.sha256Hex`と一致することを確認する。関数をDEVELOPMENTに作り（`aws cloudfront create-function`）、取り出したコードがバイト単位で一致することを確認する。`aws cloudfront test-function`で、偽の重複ヘッダー・偽のトークンを含む架空のイベントに対し、`x-demo-viewer-ip`が実IPの1件だけ（`multiValue`なし）で、`x-internal-mock-token`がないことを確認する。IPなしの入力では、関数が`statusCode` 400を返すことも確認する。外れたら公開しない。
 4. **第2段階（公開と、関連付け・7メソッドを同時に反映）**: `publish-function`でLIVEにし、LIVEのコード（`get-function --stage LIVE`）が手順3のファイルと一致することを確認する。一致しなければ中止する。続けて、ディストリビューションの1回の更新で、`viewer-request`の関連付け1件と許可メソッド7種を設定する。`CachedMethods`と、Managedのオリジンリクエストポリシーは変えない。`Deployed`まで待ち、設定を読み戻して確認する。リポジトリ変数`CLOUDFRONT_VIEWER_FUNCTION_ARN`にエッジ関数のARNを設定する（未設定ではCDが止まる）。

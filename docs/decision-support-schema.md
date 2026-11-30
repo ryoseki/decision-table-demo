@@ -20,11 +20,11 @@
 - 受信データ: `user`は`user_data`、`inquiry`は`inquiry_data`に、定義した項目だけを保存する（余分な項目は無視）。`user_id`、`subject`、`body`が欠けた受付は、受付処理が拒否する（DBのCHECKはオブジェクト型だけ）。元システムの案件IDは保存しない。
 - ルールの版: 画面は`decision_rules`の`rule_id`ごとの最新の`revision`で照合する。登録済みの案件も同じである。採用ルールは参考の記録で、結論は選んだ`result_code`である。
 - `result_code`は`account_deletion`・`account_suspension`・`caution`・`no_issue`の4つ。値の検査と、採用ルールが`decision_rules`に実在するか（なければ422）の検査は、保存処理（アプリ）で行う。
-- 共有サンプルの案件IDは `CASE-` と8桁の大文字の16進数（13文字）。操作IDと案件IDは`sample_case_operations`に一対一で保存し、同じ操作の再送は保存済みの案件を返す。案件との同時確定と、既存DBへの追加DDLは[開発・配布の手順](development-workflow.md#共有サンプル案件の作成post-apisample-cases)を参照する。
+- 共有サンプルの案件IDは `CASE-` と8桁の大文字の16進数（13文字）。案件IDは操作IDの先頭8桁から決め、再送を見分ける専用テーブルは持たない（2026-11-29に`sample_case_operations`を廃止）。同じ案件IDが`review_cases`に既にあれば、何も書かずに既存の案件を返す。案件・設問コピー・回答・判定は1トランザクションで確定し、失敗した操作は何も残らず、同じ操作IDで再試行できる。割り切り: 別の操作や通常受付の案件とIDが重なると再送として扱い（32ビット。既存の案件は書き換えない）、クライアントは操作IDの先頭8桁で案件IDを指定できる。案件の削除機能を作るときは、削除後の再送で案件が作り直されることを考慮する。手順は[開発・配布の手順](development-workflow.md#共有サンプル案件の作成post-apisample-cases)を参照する。
 
 ## DDL案
 
-Aurora DSQLでの適用時は、各`CREATE TABLE`を依存順（親から子へ。`review_cases`・`review_questions`・`decision_rules`、`case_questions`、`case_results`、`case_checks`、`sample_case_operations`、`shared_config_revisions`、`shared_proposals`、`processed_shared_proposals`、`proposal_templates`、`proposal_template_migrations`、`ai_usage_requests`、`ai_usage_counters`の順）に1文ずつ確定します。DSQLは1トランザクションにつき1つのDDL文を許容し、DDLとデータ登録を別トランザクションに分けます。 [AWSのCREATE TABLE仕様](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-table-syntax-support.html)・[DDLのトランザクション仕様](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-ddl.html)
+Aurora DSQLでの適用時は、各`CREATE TABLE`を依存順（親から子へ。`review_cases`・`review_questions`・`decision_rules`、`case_questions`、`case_results`、`case_checks`、`shared_config_revisions`、`shared_proposals`、`processed_shared_proposals`、`proposal_templates`、`proposal_template_migrations`、`ai_usage_requests`、`ai_usage_counters`の順）に1文ずつ確定します。DSQLは1トランザクションにつき1つのDDL文を許容し、DDLとデータ登録を別トランザクションに分けます。 [AWSのCREATE TABLE仕様](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-table-syntax-support.html)・[DDLのトランザクション仕様](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-ddl.html)
 
 ```sql
 CREATE TABLE review_cases (
@@ -94,11 +94,6 @@ CREATE TABLE case_checks (
     automated_answer text CHECK (automated_answer IN ('yes', 'no')),
     PRIMARY KEY (case_id, question_code),
     FOREIGN KEY (case_id, question_code) REFERENCES case_questions (case_id, question_code)
-);
-
-CREATE TABLE sample_case_operations (
-    operation_key text PRIMARY KEY CHECK (trim(operation_key) <> ''),
-    case_id text NOT NULL UNIQUE CHECK (trim(case_id) <> '')
 );
 
 CREATE TABLE shared_config_revisions (
