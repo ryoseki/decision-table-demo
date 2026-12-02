@@ -56,11 +56,11 @@ Before any file edit, check that the acceptance criteria say, for each item, whi
 
 If a layer or a prerequisite is missing, do not start implementing and do not edit the issue description. Record the gap and a proposed wording for the missing criteria in the workpad, then move the issue to `In Review` and wait for the reviewer's answer. Do not wait for input inside the run.
 
-## Consult official documentation before editing
+## Check official sources and past decisions before editing
 
-Follow the OpenAI documentation rule in the workspace's AGENTS.md. Before creating or editing files, search for and read the relevant official documentation. Report the source, date, guidance, and how it applies in the chat and the workpad. At handoff, record the sources, changes, checks performed, and checks still pending in both places.
+Follow the "official sources and decision records" rule in the workspace's AGENTS.md. Before creating or editing files, read the official primary sources and the adopted decision records that relate to the change. For a new technology, a changed target version or prerequisite, or a safety-related change, research the latest sources. Decide the approach against the requirements of this project, and record how it was verified and the result. When reusing an existing basis, check that its conditions still apply. Report the sources, date, guidance, and how it applies in the chat and the workpad. At handoff, record the sources, changes, checks performed, and checks still pending in both places.
 
-If that section is missing or you cannot verify the official documentation, keep file operations read-only. Report what you could not verify and follow the review handoff procedure. If Linear is unavailable, report which updates are pending.
+If that rule is missing or you cannot verify the sources, keep file operations read-only. Report what you could not verify and follow the review handoff procedure. If Linear is unavailable, report which updates are pending.
 
 ## Work within the issue
 
