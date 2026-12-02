@@ -28,9 +28,10 @@ bash scripts/e2e.sh --force-failure  # /health の期待値を変えて、意図
 
 専用のプロジェクト名（`decision-table-demo-e2e`。2つの作業コピーで同時に動かすときは`E2E_PROJECT`で変える）で、frontend（Vite）とbackend（FastAPI）をComposeで起動し、ヘルスチェックを待ってからPlaywright（`e2e/`）を実行する。終了後は、そのプロジェクトのコンテナとネットワークだけを削除する。ホストのポートは公開しないので、通常の開発環境（`docker compose up`）と同時に動かせる。成功は終了コード0。失敗の原因は`e2e/playwright-report/index.html`と`e2e/test-results/`のトレースで見る。CIも同じコマンドを呼ぶ。
 
-- `e2e/tests/smoke.spec.ts`は、初期画面の表示と`GET /health`だけを確認する環境のスモークテスト。業務のE2E（`review.spec.ts`、`question-admin.spec.ts`、`rule-admin.spec.ts`、`sample-cases.spec.ts`）は、画面・API・DBを通して確認し、結果はスモークとは別に記録する。実ブラウザが要らない挙動は、部品テスト（`frontend/src/*.test.tsx`）で確認する。
+- `e2e/tests/smoke.spec.ts`は、初期画面の表示と`GET /health`だけを確認する環境のスモークテスト。業務のE2E（`review.spec.ts`、`question-admin.spec.ts`、`rule-admin.spec.ts`、`sample-cases.spec.ts`、`shared-demo.spec.ts`）は、画面・API・DBを通して確認し、結果はスモークとは別に記録する。実ブラウザが要らない挙動は、部品テスト（`frontend/src/*.test.tsx`）で確認する。
 - 設問の廃止のE2Eは、「参照がなく、回答を持つ設問」を持つ案件が必要だが、通常のデモデータにもアプリの経路にもない。E2Eの実行時だけ、`compose.e2e.yaml`の`e2e-fixture`サービス（`e2e/fixtures/seed_retirement_case.py`）が、E2E専用のDBに架空のデータを入れる。
 - `sample-cases.spec.ts`は、他のspecの案件の影響を受けないよう、E2E DB内の専用の空のスキーマを使う。
+- `shared-demo.spec.ts`は、共有DB構成（`SHARED_CONFIG_DB=1`、`PROPOSAL_REUSE_ENABLED=1`。定型文と利用枠を含む）を、`compose.e2e.yaml`の`e2e-shared-backend`サービスで確認する。エッジが付ける接続元ヘッダーは、テストが専用ヘッダーを直接付けて再現する。
 
 ## DB統合テストの方針
 
@@ -42,6 +43,30 @@ bash scripts/e2e.sh --force-failure  # /health の期待値を変えて、意図
 
 - `docker compose up` だけで、frontend・backend・開発用DBが起動し、保存と再表示まで動く（DBの扱いは [接続環境](aws-environment.md)）。
 - 検証で作ったコンテナ・ボリュームは、自分が作ったものだけを削除する（実行ごとに一意のプロジェクト名で隔離）。
+
+### 固定している版
+
+| 対象 | 固定している版・定義 |
+| --- | --- |
+| フロントエンド | Node.js 26.13.0、npm 11.20.0（ベースイメージ同梱）、React 19.3.1、Vite 8.3.6、TypeScript 6.0.3、ESLint 10.14.0、Vitest 5.0.5、jsdom 30.1.3、Testing Library（react 16.3.3、dom 10.4.2） |
+| API | Python 3.14.10、uv 0.13.7、Ruff 0.17.4、import-linter 2.14（依存の向きの検査。[ARCHITECTURE.md](../ARCHITECTURE.md)）。FastAPI・Uvicornを含む具体的な版と間接依存は `backend/requirements.txt` に固定 |
+| npmの依存 | `frontend/package.json` と `frontend/package-lock.json`。イメージのビルド時に `npm ci` で入れる |
+| Pythonの依存 | ハッシュ付きの `backend/requirements.txt` と `backend/requirements-dev.txt`。ビルド時に `uv pip sync --system requirements.txt requirements-dev.txt` でコンテナのPythonへ同期する |
+
+イメージはタグとマルチアーキテクチャのダイジェストで固定する。定義の出典は各Dockerfile。
+
+- `frontend/Dockerfile`: `node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072`
+- `backend/Dockerfile`: `python:3.14.10-slim-trixie@sha256:af8a5aa14780025dbfbcfbc81bd8a91ebd87711dd5b0f48ed71090949dd7cb1d`
+- 同じDockerfile内のuv: `ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490`
+
+通常の起動でロックファイルを作り直す必要はない。Pythonのロックは `backend/requirements.in` と `backend/requirements-dev.in` から生成し、生成コマンドは各ロックファイルの先頭に残っている。npmは `minimatch` を 11.0.5 に上書きしている。上流の依存が求める範囲の外なので、依存を更新するときは、ESLintの対象と除外の動作も再確認する。
+
+### 変更の反映と停止
+
+- 現在のComposeはソースのbind mountを使わない。永続ボリュームは開発用DBの `db_data` だけ。依存とソースはイメージにコピーするため、ファイルを変えたら、ルートで `docker compose up -d --build` を実行して作り直す。コンテナ内だけで変えたファイルは、再作成で失われる。
+- `docker compose down` は開発用DBを残して停止・削除し、`docker compose down -v` はDBも削除する（次の `up` で作り直す）。ビルド済みのイメージは残る。
+- 自動回答のHTTPモックは `backend` の中で動く。AWSへの配布と実Aurora DSQLは、この起動手順に含めない。
+- Viteの開発サーバーは、既定で `localhost`、`.localhost`、IPアドレスからの接続だけを受け付ける（公式の `server.allowedHosts` の既定）。このリポジトリでは、E2E用に、`frontend/vite.config.ts` の `allowedHosts` でComposeのサービス名 `frontend` も許可している。
 
 ## テストの網羅（不足を防ぐ決まり）
 
@@ -70,6 +95,21 @@ bash scripts/e2e.sh --force-failure  # /health の期待値を変えて、意図
 - 依存の向きの検査は、CIでも実行する。Semgrepは、CIには載せていない。独立した新しいClaude Codeセッションのレビューが、WSLで実行して確認する（[AGENTS.md](../AGENTS.md)）。
 - 検査を緩める・無視する（契約や設定の変更）のは、理由を示して人に相談する。AIが黙って緩めない。
 - 新しい検査を足したら、違反を一時的に入れて、失敗することを確認する（決まり4）。
+
+### 起動中のサービスでの実行
+
+サービスを起動した後、同じリポジトリルートで次を実行する。いずれも終了コード0を期待する。
+
+```bash
+docker compose exec -T frontend npm run lint
+docker compose exec -T frontend npm run build
+docker compose exec -T backend ruff check .
+docker compose exec -T backend ruff format --check .
+docker compose exec -T backend lint-imports
+docker compose exec -T backend uv pip check
+```
+
+ESLintがlintの段階で、Ruffはlintと、ファイルを書き換えない整形の確認を行う。フロントエンド専用の整形ツールは、現在の構成にはない。`npm run build` はTypeScriptの検査とViteのビルドを行う。サービスを止めている間は、`exec -T` を `run --rm --no-deps` に置き換えて1回だけ実行できる（例: `docker compose run --rm --no-deps frontend npm run lint`）。
 
 ### Semgrep
 

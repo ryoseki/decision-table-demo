@@ -7,12 +7,12 @@
 | 項目 | 状態 |
 | --- | --- |
 | ローカルPostgreSQL（16）での検証 | DDL適用、制約、受付・保存・再表示・ロールバック、登録済み案件の再保存拒否まで、`scripts/db-verify.sh`と`scripts/backend-db-test.sh`で確認 |
-| 実Aurora DSQL（専用スキーマ） | 2026-11-12に、変更後のDDLと保存処理の検証55/55が成功（`scripts/dsql-verify.sh`。ユーザーがCloudShellで実行した出力による） |
+| 実Aurora DSQL（専用スキーマ） | 2026-11-12に、そのときのDDLと保存処理の検証55/55が成功（公開デモの共有データ用に後から足したテーブルは対象外。`scripts/dsql-verify.sh`。ユーザーがCloudShellで実行した出力による） |
 | 実DSQLへの初期化 | `scripts/dsql-init.sh`で、スキーマ・テーブル・初期データ・カスタムロールの作成が成功（2026-11-15）。再実行（2回目）は未実施 |
 | Lambdaから実DSQLへの接続 | カスタムロール（IAMトークン）で、受付・再表示・判定の保存が成功（2026-11-15。署名付きで関数URLへ直接アクセス） |
-| カスタムロールの権限 | 管理者がDBカタログで27/27件を確認（2026-11-16） |
+| カスタムロールの権限 | 案件系・設問マスターの権限は、管理者がDBカタログで27/27件を確認（2026-11-16）。公開デモの共有データ用の表と権限を実DSQLへ足す操作は未実施（[運営者の手動切り替え](development-workflow.md#運営者の手動切り替え書き込み構成の公開)の手順1） |
 | 未確認 | DSQL固有のOCC再試行と保存の同時実行、3,000行・10MiB上限、費用・使用量、共有サンプル作成を含む公開URL（CloudFront）経由の書き込み、画面（ブラウザ）からの保存、Lambda上での起動時間への影響 |
-| 実Bedrock | 未確認（人の操作と資格情報が必要）。下の「Bedrock」を参照 |
+| 実Bedrock | 2026-11-16に、人が設問の追加案を実接続で生成し、差分に生成元の表示が出ることを確認済み（下の「Bedrock」）。未確認: 認証情報の取得時のタイムアウト、公開環境（Lambda）での実接続 |
 
 ## ローカルのDB
 
@@ -24,7 +24,7 @@ docker compose exec db psql -U demo_admin -d decision_demo
 
 - `db-verify.sh`は、実行ごとに一意のプロジェクト名・DB名・乱数パスワードで、ポートを公開せずに起動し、終了時にそのプロジェクトのコンテナ・ボリューム・ネットワークだけを`down -v`で削除する。SIGKILLでは後片付けを保証しないため、残ったら表示されたプロジェクト名のものだけを手動で削除する。
 - 検証する内容は、DDLの依存順の適用、制約の違反が弾かれること、受付の2回の保存と取得失敗時のpending、［判定する］の一括保存・登録済みの再保存拒否・途中失敗のロールバック・再表示、採用ルールが参考の記録であること。
-- 開発用DBは、パスワードなしのtrust認証で、ポートをホストへ公開しない（`compose.yaml`の`db`に`ports:`を足さない）。初回起動時だけ、`db-init`が`docs/decision-support-schema.md`のDDLと`docs/decision-support-sample.json`・`docs/decision-support-demo-rules.json`を適用する。DDLや架空データを更新したら`docker compose down -v`で作り直す（開発用のデータは消える）。
+- 開発用DBは、パスワードなしのtrust認証で、ポートをホストへ公開しない（`compose.yaml`の`db`に`ports:`を足さない）。起動のたびに、`db-init`が`docs/decision-support-schema.md`のDDLで不足するテーブルを追加し（既存のデータは保持）、初回だけ`docs/decision-support-sample.json`・`docs/decision-support-demo-rules.json`の設問とルールを登録する。既存テーブルの定義や初期データの更新は適用しないので、反映したいときは`docker compose down -v`で作り直す（開発用のデータは消える）。
 - DB付きのテストは`RUN_DB_TESTS=1`のときだけ動く。
 - 固定した版: `postgres:16-bookworm`、`python:3.14.10-slim-trixie`、uv 0.13.7、psycopg 3.3.8（`db/requirements.txt`、ハッシュ付きロック。`backend/`のロックとは分ける）。
 
@@ -33,7 +33,12 @@ docker compose exec db psql -U demo_admin -d decision_demo
 - 接続先は`<クラスタID>.dsql.ap-northeast-1.on.aws`、データベースは`postgres`。パスワードの代わりに、IAMで署名した一時トークン（既定15分）を使い、TLSが必要。
 - `admin`ロールは`dsql:DbConnectAdmin`、カスタムロールは`dsql:DbConnect`が必要。管理者だけが、カスタムロールの作成、IAMとの関連付け（`AWS IAM GRANT`）、DB権限の付与を行う。アプリは管理者ロールを使わない。
 - Lambdaの実行ロールには、対象クラスタに限った`dsql:DbConnect`だけを付ける。配布設定（`infra/cd/deploy-policy.json`）にDSQLやIAMの操作は含まれない。
-- アプリ用ロールのDB権限は、専用スキーマの`USAGE`、案件系4表（`review_cases`・`case_questions`・`case_results`・`case_checks`）の`SELECT`・`INSERT`・`UPDATE`、設問とルールの`SELECT`だけ。スキーマの`CREATE`とテーブルの`DELETE`は付けない。共有デモ用のテーブルを足したときの権限は[開発・配布の手順](development-workflow.md)を参照する。
+- アプリ用ロールのDB権限（`db/init_dsql.py`が付与する）は、専用スキーマの`USAGE`と次だけ。スキーマの`CREATE`は付けない。
+  - 案件系4表（`review_cases`・`case_questions`・`case_results`・`case_checks`）: `SELECT`・`INSERT`・`UPDATE`
+  - `review_questions`: `SELECT`
+  - 追記だけの3表（`decision_rules`・`shared_config_revisions`・`ai_usage_requests`）: `SELECT`・`INSERT`
+  - 公開デモの共有データのうち、消費・期限切れで削除する2表（`shared_proposals`・`ai_usage_counters`）: `SELECT`・`INSERT`・`UPDATE`・`DELETE`
+  - 定型文の表（`processed_shared_proposals`・`proposal_templates`・`proposal_template_migrations`）には付けない（定型文はローカル専用）。
 
 DSQL固有の制約（スキーマとアプリの保存処理で守る）:
 
@@ -61,12 +66,11 @@ DSQL_ENDPOINT=... DSQL_REGION=ap-northeast-1 DB_SCHEMA=demo bash scripts/dsql-in
 - `DSQL_ENDPOINT`を設定するとDSQLに接続する（`sslmode=require`、ユーザーは`DB_USER`、`DB_SCHEMA`があれば`search_path`）。パスワードは、接続のたびにboto3で作るIAMトークン（`DB_USER`が`admin`なら管理者用）。リージョンは`DSQL_REGION`、なければ`AWS_REGION`。`DSQL_ENDPOINT`がなければ`DB_HOST`などのローカルPostgreSQL（REPEATABLE READ）に接続する。保存先は、どちらもなければメモリ（受付のみ）。
 - 書き込む操作（受付の1回目・2回目の保存、［判定する］）は、`40001`のときだけ再試行する。全体で4回、待ち時間は50・100・200msで上限500ms（50〜100%のジッター）。回数と待ち時間はAWSの資料に数値がなく、このプロジェクトの判断。再試行の単位は1トランザクションで、HTTPモックの呼び出しは再試行の外にあり、再び呼ばれない。
 - 使い切ったら503（`Retry-After: 1`）。画面は「混み合っている。入力は残っている。もう一度」と伝える。
-- 2026-11-15に、Lambdaの最初のCDが、スモーク確認で画面のJS読み込みが429になり失敗した。予約済み同時実行数を1から3に変えて成功した。
 - 公開環境のDBに、確認で作った架空の案件が1件ある（アプリ用ロールには削除の権限がない。消すなら管理者が行う）。
 
 ## Amazon Bedrock
 
-設問・判定ルールの提案の生成を、既定のモックから、Bedrock（Converse API）の実接続へ**サーバーの設定でだけ**切り替えます。提案の検証、承認、保存はモックのときと同じです。**実際のBedrockへの接続は、まだ行っていません（未確認）。** 検証は、偽のクライアントのAPI契約テストと、画面の部品テストで行いました。
+設問・判定ルールの提案の生成を、既定のモックから、Bedrock（Converse API）の実接続へ**サーバーの設定でだけ**切り替えます。提案の検証、承認、保存はモックのときと同じです。実Bedrockへの接続は、2026-11-16に人が1回確認しました（下の「実接続の確認」）。標準のテストは、偽のクライアントのAPI契約テストと、画面の部品テストで行います。
 
 ### 公式資料の確認（2026-11-16）
 
@@ -94,7 +98,8 @@ DSQL_ENDPOINT=... DSQL_REGION=ap-northeast-1 DB_SCHEMA=demo bash scripts/dsql-in
   docker compose -p bedrock-try -f compose.yaml -f compose.bedrock.yaml down
   ```
 - E2Eと標準のテストは、常にモックで動き、AWSに接続しない。
-- 公開環境の実接続は既定で無効で、設定も権限も足していない。足すのは、認証と利用回数の制限を整えてから、別に決める。
+- 実接続では、日次の利用枠（接続元IPごとに1日5回、全体で1日25回。日付の境界は日本時間の午前0時）を、推論の前に確保する。枠を管理するDB（`DSQL_ENDPOINT`か、ローカルの再利用構成）と、接続元の専用ヘッダー、鍵（`AI_QUOTA_HMAC_KEY`、32バイト以上）がなければ、起動時または提案の作成時に失敗する。詳細は[公開時の書き込みと利用枠](development-workflow.md#公開時の書き込みと利用枠)。
+- 公開環境の実接続は、運営者の手動切り替え（[運営者の手動切り替え](development-workflow.md#運営者の手動切り替え書き込み構成の公開)）まで有効にしない。未実施。
 
 ### モックとの違いと失敗の扱い
 
@@ -108,8 +113,10 @@ DSQL_ENDPOINT=... DSQL_REGION=ap-northeast-1 DB_SCHEMA=demo bash scripts/dsql-in
 - 費用は、入力トークン数×入力単価＋出力トークン数×出力単価。提案の作成のたびに1回で、画面を開く、Yes／No、一覧の取得では呼ばない。出力の上限は`BEDROCK_MAX_OUTPUT_TOKENS`（既定512）、依頼の文は500字まで。
 - 計算の例（トークン数は架空）: 入力2,000、出力300のとき、2×0.000072＋0.3×0.000288＝約USD 0.00023。
 - ガードレール、データ転送、ログ・監視、実行環境の料金、税は含まない。
-- この試作には、管理者の認証と利用回数の制限がない。実接続のまま画面を不特定多数に公開しない。
+- 管理者の認証はない。利用回数は上の日次の利用枠で制限するが、枠は利用者の識別ではなく、同じIPの利用者は共有する。認証なしの実接続を、不特定多数に公開する前に、枠の設定と費用を確認する。
 
-### 実接続の確認（人が行う。未実施）
+### 実接続の確認（人が行う）
 
-確認したら、確認日（日本時間）、モデルID、リージョン、確認した流れ（例: 設問の追加案を作り、差分に「生成元: Amazon Bedrock（実接続）」が出て、Noで閉じる）、結果、入力・出力のトークン数、費用の目安を記録する。資格情報・アカウントID・ARNは書かない。
+- 2026-11-16（日本時間）: モデル`amazon.nova-lite-v1:0`、リージョン`ap-northeast-1`。設問の追加案を生成し、差分に「Source: Amazon Bedrock (live connection)」が出ることを人が確認した。申告された使用量は入力500・出力38トークンで、推論費用の目安は約USD 0.000047。
+- 未確認: 認証情報の取得時のタイムアウト、公開環境（Lambda）での実接続、判定ルールの提案での実接続。
+- 再確認したときは、確認日（日本時間）、モデルID、リージョン、確認した流れ、結果、入力・出力のトークン数、費用の目安を上書き・追記する。資格情報・アカウントID・ARNは書かない。

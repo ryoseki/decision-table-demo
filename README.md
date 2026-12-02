@@ -5,11 +5,32 @@ This repo is orchestrated with Linear and OpenAI's Symphony which enables AI age
 
 ## App description - Fraud Review Decision-Table Demo
 A web app for fraud-review operators.
-System recommends how to judge each of cases based on a decision table by answering Yes/No questions about a case.
-Rules can also be changed through a chat interface powered by Amazon Bedrock.
+This app has a UI for operators and UI for administrators who update fraud judgement rules.
+- For operators
+  - System recommends how to judge each of cases based on a decision table by answering Yes/No questions about a case.
+- For administrators
+  - Administrators can change questions (add, update the text, deactivate) and decision rules (add, update, remove) through a chat interface.
+  - The AI suggests a change and shows a before/after difference; the change is applied only when the administrator chooses Yes. By default the AI is a mock; Amazon Bedrock is used only when the server is configured for it (real Bedrock was checked once by hand on 2026-11-16; the public environment is not enabled for it. See [aws-environment.md](docs/aws-environment.md)).
 
 > All cases and questions are fictional and AI-generated.
 > They are not suitable for real fraud detection.
+
+## Demo: changing questions through the administrator AI
+
+On the question admin screen, an administrator types a request in plain language, reviews the before/after difference of the AI's proposal, and decides whether to apply it. Nothing changes until the administrator chooses Yes.
+
+**Add a question**
+
+![Adding a question through the administrator AI](docs/images/add-question.gif)
+
+**Update a question's text (the ID stays the same)**
+
+![Updating a question through the administrator AI](docs/images/update-question.gif)
+
+**Deactivate a question (it is no longer open to new answers; saved text and answers remain)**
+
+![Deactivating a question through the administrator AI](docs/images/deactivate-question.gif)
+
 
 ## Tech stack
 Frontend: TypeScript, React
@@ -25,28 +46,11 @@ Linked documents such as the requirements document and `docs/development-workflo
 
 ## Current status
 
-The first release (questions A01–A12, review screen, intake and saving, administrator-AI prototype) runs locally with Docker Compose and PostgreSQL. The agreed requirements, acceptance examples and open items are in the [requirements document](docs/requirements.md); the table design and API contract are in [decision-support-schema.md](docs/decision-support-schema.md). What has and has not been verified on AWS (Aurora DSQL, Lambda, CloudFront, Bedrock) is in [aws-environment.md](docs/aws-environment.md) and [development-workflow.md](docs/development-workflow.md).
+The first release (questions A01–A12, review screen, intake and saving) and the administrator-AI prototype (questions and decision rules) run locally with Docker Compose and PostgreSQL. A build is also deployed to AWS (Lambda and Aurora DSQL behind CloudFront); the public URL currently allows reads only, and enabling writes there is a manual, not yet permanent, switch. The agreed requirements, acceptance examples and open items are in the [requirements document](docs/requirements.md); the table design and API contract are in [decision-support-schema.md](docs/decision-support-schema.md). What has and has not been verified on AWS (Aurora DSQL, Lambda, CloudFront, Bedrock) is in [aws-environment.md](docs/aws-environment.md) and [development-workflow.md](docs/development-workflow.md).
 
 ## Local app development (Docker Compose)
 
-On a fresh checkout, run the following at the repository root (where `compose.yaml` is located). Prepare Docker Engine and the Compose plugin, confirm that `docker version` can connect to the server, and confirm that `docker compose version` works. Network access is required to fetch images and dependencies. You do not need to install Node.js, Python, npm, or uv on the host, or to set app environment variables or credentials. The local development database (PostgreSQL) starts together with the app and also needs no credentials (see "Local database" below).
-
-### Pinned configuration
-
-| Target | Pinned versions / definitions |
-| --- | --- |
-| Frontend | Node.js 26.13.0, npm 11.20.0 (bundled with the base image), React 19.3.1, Vite 8.3.6, TypeScript 6.0.3, ESLint 10.14.0, Vitest 5.0.5, jsdom 30.1.3, Testing Library (react 16.3.3, dom 10.4.2) |
-| API | Python 3.14.10, uv 0.13.7, Ruff 0.17.4, import-linter 2.14 (dependency-direction check; see [architecture](ARCHITECTURE.md)). Concrete versions including FastAPI and Uvicorn, and transitive dependencies, are pinned in `backend/requirements.txt` |
-| npm dependencies | `frontend/package.json` and `frontend/package-lock.json`. Installed with `npm ci` at image build time |
-| Python dependencies | Hashed `backend/requirements.txt` and `backend/requirements-dev.txt`. Synced into the container's Python at build time with `uv pip sync --system requirements.txt requirements-dev.txt` |
-
-Images are pinned by tag and multi-architecture digest. Each Dockerfile is the source of the definitions.
-
-- `frontend/Dockerfile`: `node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072`
-- `backend/Dockerfile`: `python:3.14.10-slim-trixie@sha256:af8a5aa14780025dbfbcfbc81bd8a91ebd87711dd5b0f48ed71090949dd7cb1d`
-- uv source in the same Dockerfile: `ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490`
-
-You do not need to regenerate the lock files for normal startup. Python lock files are generated from `backend/requirements.in` and `backend/requirements-dev.in`, and the generation command is recorded at the top of each lock file. npm overrides `minimatch` to 11.0.5. This is outside the range requested by the upstream dependency, so when updating dependencies, re-check the ESLint targets and exclusion behavior as well.
+On a fresh checkout, run the following at the repository root (where `compose.yaml` is located). Prepare Docker Engine and the Compose plugin, confirm that `docker version` can connect to the server, and confirm that `docker compose version` works. Network access is required to fetch images and dependencies. You do not need to install Node.js, Python, npm, or uv on the host, or to set app environment variables or credentials. The local development database (PostgreSQL) starts together with the app and also needs no credentials (see [aws-environment.md](docs/aws-environment.md)).
 
 ### Build, start together, and verify
 
@@ -58,11 +62,11 @@ docker compose ps
 docker compose logs --tail=50 frontend backend
 ```
 
-`frontend` runs `npm run dev` in `/app` inside the container, and `backend` runs `uvicorn app.main:app --host 0.0.0.0 --port 8000` in `/app`. `db` is the development PostgreSQL, and `db-init` is a one-shot service that applies the DDL and the fictional sample data when the tables do not exist yet, then exits (`backend` starts after it succeeds). Right after startup, wait until preparation finishes, then check the following with the services running. Keep host ports 5173 and 8000 free.
+`frontend` runs `npm run dev` in `/app` inside the container, and `backend` runs `uvicorn app.main:app --host 0.0.0.0 --port 8000` in `/app`. `db` is the development PostgreSQL, and `db-init` is a one-shot service that adds any missing tables and, on first start, the fictional questions and rules, keeping existing data, then exits (`backend` starts after it succeeds). Right after startup, wait until preparation finishes, then check the following with the services running. Keep host ports 5173 and 8000 free.
 
 | Where to check | Expected result |
 | --- | --- |
-| Browser: [http://localhost:5173/](http://localhost:5173/) | The heading "審査対象一覧" (list of cases to review). The list is loaded from the API (`GET /api/cases`); with no cases yet, "条件に合う案件がありません" is shown. To see a case, create one (see "Cases and judgments" below). |
+| Browser: [http://localhost:5173/](http://localhost:5173/) | The heading "Cases to review". The list is loaded from the API (`GET /api/cases`); with no cases yet, "No cases match the conditions" is shown. To see a case, create one (see "Cases and judgments" below). |
 | [http://localhost:8000/health](http://localhost:8000/health) | HTTP 200, JSON `{"status":"ok"}` |
 | [http://localhost:8000/api/cases](http://localhost:8000/api/cases) | HTTP 200, a JSON array (empty before the first case) |
 
@@ -71,7 +75,7 @@ curl --fail --show-error http://localhost:5173/
 curl --fail --show-error http://localhost:8000/health
 ```
 
-Fetching Vite's HTML alone does not confirm that React renders, so also check the heading and description in a browser. Ports map host 5173 → container 5173 and host 8000 → container 8000.
+Fetching Vite's HTML alone does not confirm that React renders, so also check the heading in a browser. Ports map host 5173 → container 5173 and host 8000 → container 8000.
 
 ### Cases and judgments
 
@@ -80,101 +84,22 @@ The screen calls the API with relative paths (`/api/...`); the Vite dev server p
 | To get cases | How |
 | --- | --- |
 | Four fictional cases (2 not reviewed, 1 with a failed automatic answer, 1 registered) | `bash scripts/seed-demo-cases.sh`, then reload [http://localhost:5173/](http://localhost:5173/) |
-| One case per click | The "サンプル案件を作成" button on the list (IDs like `CASE-12AB34CD`; retrying the same operation returns the same case; stored data grows with each click). See [requirements](docs/requirements.md#共有サンプル案件の作成) and [deployment steps](docs/development-workflow.md#共有サンプル案件の作成post-apisample-cases) |
+| One case per click | The "Create sample case" button on the list (IDs like `CASE-12AB34CD`; retrying the same operation returns the same case; stored data grows with each click). See [requirements](docs/requirements.md#共有サンプル案件の作成) and [deployment steps](docs/development-workflow.md#共有サンプル案件の作成post-apisample-cases) |
 | One case by hand | `POST /api/intake/cases` |
 | Start over | `docker compose down -v`, then `docker compose up -d` (deletes the development database) |
 
-A judgment is saved once per case by "判定する" (`PUT /api/cases/{id}/judgment`); a registered case is read-only when reopened.
+A judgment is saved once per case by "Submit judgment" (`PUT /api/cases/{id}/judgment`); a registered case is read-only when reopened. The screen and API messages are in English; questions are shown as "English / 日本語".
 
-### Administrator-AI prototype (mock, no database)
+To stop, run `docker compose down` (keeps the development database) or `docker compose down -v` (also deletes it). Details on testing, pinned versions, and the development database are in the documents below.
 
-| Screen | Operates on |
-| --- | --- |
-| `#/admin/questions` (header link "設問管理") | Adding and retiring questions |
-| `#/admin/rules` (header link "判定ルール管理") | Adding, removing and updating decision rules |
+## Documents
 
-An administrator types a request, reviews the Before/After diff, and answers Yes or No; only Yes changes the demo list, which lives in backend memory (reset on restart; the review screen, cases and database are untouched).
+Most documents are written in Japanese.
 
-- **The AI is a mock by default.** Bedrock is used only when the server is configured with `AI_PROVIDER=bedrock` (plus `BEDROCK_REGION`, `BEDROCK_MODEL_ID`); it has not been verified against a real Bedrock yet. Setup and cost: [aws-environment.md](docs/aws-environment.md).
-- Endpoints, validation rules and what is undecided: [admin-proposal-demo.md](docs/admin-proposal-demo.md).
-
-### Local database
-
-`docker compose up -d` starts a development PostgreSQL 16 (`db`) with trust authentication (no password) and **no published port**. Do not add `ports:` to `db` in `compose.yaml`.
-
-- First start: `db-init` applies the DDL from `docs/decision-support-schema.md`, the sample questions, and rules R01–R03 (`docs/decision-support-sample.json`, `docs/decision-support-demo-rules.json`). Data lives in the volume `db_data`.
-- Changed DDL or sample data is not applied automatically: run `docker compose down -v`, then `docker compose up -d` (deletes all development data).
-- SQL shell: `docker compose exec db psql -U demo_admin -d decision_demo`.
-- This is not Aurora DSQL, so a pass here does not show the app works there ([aws-environment.md](docs/aws-environment.md)).
-
-### Tests and static checks inside containers
-
-Run these at the repository root. They need no running services and no database (except the DB integration row), and each is one command. Exit code 0 is expected. Check the layers in this order, and do not move to the next layer while the previous one fails. See [testing policy](docs/testing-policy.md) for what each layer checks.
-
-| Layer | Command |
-| --- | --- |
-| API contract and backend unit (no database) | `docker compose run --rm --no-deps --build backend python -m unittest discover -s tests -t .` |
-| Frontend unit (Vitest + jsdom, `*.test.ts` and `*.test.tsx`; API mocked, no server connection) | `docker compose run --rm --no-deps --build frontend npm test` |
-| E2E (one end-to-end flow) | `bash scripts/e2e.sh` |
-| DB integration (local PostgreSQL only) | `bash scripts/backend-db-test.sh` |
-| Architecture: dependency direction, backend (import-linter) | `docker compose run --rm --no-deps --build backend lint-imports` |
-| Architecture: dependency direction, frontend (ESLint `no-restricted-imports`, part of lint) | `docker compose run --rm --no-deps --build frontend npm run lint` |
-
-`--build` rebuilds the image first, because the source is copied into the image (no bind mounts). Without it, the tests may run against an old copy of the source. Tests that need the database are skipped unless `RUN_DB_TESTS=1`, which only `scripts/backend-db-test.sh` sets.
-
-Before handing off an implementation task, run `bash scripts/review-tests.sh --feature-file <file>`, where the file holds the feature details (the issue title, description, and acceptance criteria, copied as written). It starts a separate, read-only Claude Code session that is given the feature details and the changed files (not your test results) and reviews missing frontend, backend, and E2E tests from a senior engineer's view. See the [testing policy](docs/testing-policy.md) and the [review prompt](docs/test-review-prompt.md).
-
-After startup, run these at the same repository root. Exit code 0 is expected for all of them.
-
-```bash
-docker compose exec -T frontend npm run lint
-docker compose exec -T frontend npm run build
-docker compose exec -T backend ruff check .
-docker compose exec -T backend ruff format --check .
-docker compose exec -T backend lint-imports
-docker compose exec -T backend uv pip check
-```
-
-ESLint is the lint step; Ruff does lint and a format check that does not rewrite files. The current stack has no formatter dedicated to the frontend. `npm run build` performs a TypeScript check and a Vite build. While services are stopped, you can run a one-off command by replacing `exec -T` with `run --rm --no-deps`, for example `docker compose run --rm --no-deps frontend npm run lint`.
-
-### Reflecting changes and stopping
-
-The current Compose setup uses no source bind mounts. The only persistent volume is `db_data` for the development database. Dependencies and source are copied into the image, so after changing files, run `docker compose up -d --build` at the root to rebuild and recreate. Files changed only inside a container are lost when it is recreated.
-
-```bash
-docker compose down        # keeps the development database
-docker compose down -v     # also deletes the development database (re-created on the next up)
-```
-
-This stops and removes the services and the Compose network. Built images remain. The HTTP mock for automatic answers runs inside `backend`. Deployment to AWS and real Aurora DSQL are not part of this startup procedure.
-
-By default, Vite's dev server accepts connections only from `localhost`, `.localhost`, and IP addresses (the default of the official Vite `server.allowedHosts`). In this repository, `allowedHosts` in `frontend/vite.config.ts` additionally allows the Compose service name `frontend` for E2E.
-
-## Roles of documents and tools
-
-Linear manages issues, acceptance criteria, and progress. Symphony selects issues that match its configuration and manages Codex runs in per-issue working copies. Codex is responsible for investigation, planning, implementation, and verification for each issue. Humans decide on open business questions and review results, and reflect them in the next work.
-
-| Reference | Role |
-| --- | --- |
-| [README.md](README.md) | Project purpose, current status, and how to run and test the app locally. |
-| [Requirements document](docs/requirements.md) | Basis for the demo requirements: fictional scenarios, questions and answer conditions, design proposals, and open items. |
-| [AGENTS.md](AGENTS.md) | Working rules that agents follow: scope of responsibility, handling of open items, and verification methods. |
-| [Development workflow](docs/development-workflow.md) | Proposed operations and open items for entry conditions, saving and merging deliverables, PRs, CI, and deployment to the verification environment. |
-| [WORKFLOW.md](WORKFLOW.md) | Symphony's execution targets, concurrency, and startup settings, plus instructions for Codex on work and review handoff. |
-| The Linear project selected by the user | Where issue numbers, states, acceptance criteria, progress, and items awaiting review are recorded. |
-
-In requirements gathering, requirement drafts and questions are submitted for human review. The following implementation planning, the operator prototype, and the administrator prototype move to execution starting from issues whose prerequisites are in place. The specific scope and order of the prototypes are decided by the agreed requirements and plan.
-
-## Agent workflow, E2E and checks
-
-| Topic | Where |
-| --- | --- |
-| WSL 2, Symphony and Linear setup, start and stop, deliverables | [development-workflow.md](docs/development-workflow.md#symphonyの準備と起動) |
-| CI (GitHub Actions), PRs and required checks | [development-workflow.md](docs/development-workflow.md) |
-| E2E run (`bash scripts/e2e.sh`), secret scan (`bash scripts/scan-secrets.sh`), Semgrep (`docker compose run --rm semgrep`) | [testing-policy.md](docs/testing-policy.md) |
-
-## Official documents referenced
-
-- [Symphony v0.0.3 implementation and configuration](https://github.com/openai/symphony/tree/v0.0.3/elixir)
-- [Symphony specification](https://github.com/openai/symphony/blob/v0.0.3/SPEC.md)
-- [Official Codex and Linear integration](https://learn.chatgpt.com/docs/third-party/linear)
+- [Requirements](docs/requirements.md): the basis for the demo requirements and open items
+- [Development workflow](docs/development-workflow.md): roles of Linear, Symphony and Codex, PRs, CI, and deployment
+- [Testing policy](docs/testing-policy.md): test layers and commands, static checks, pinned versions
+- [Database and AWS environment](docs/aws-environment.md): local database, Aurora DSQL, Bedrock
+- [Administrator AI](docs/admin-proposal-demo.md): question and rule change proposals (screens, API, validation)
+- [Table design and API contract](docs/decision-support-schema.md)
+- [Architecture](ARCHITECTURE.md), [AGENTS.md](AGENTS.md), [WORKFLOW.md](WORKFLOW.md)
