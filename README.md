@@ -21,15 +21,15 @@ On the question admin screen, an administrator types a request in plain language
 
 **Add a question**
 
-![Adding a question through the administrator AI](docs/images/add-question.gif)
+https://github.com/user-attachments/assets/f5fc5e5d-7ba9-4c13-b3f4-a8fadb3c332a
 
 **Update a question's text (the ID stays the same)**
 
-![Updating a question through the administrator AI](docs/images/update-question.gif)
+https://github.com/user-attachments/assets/7d35d4c8-296e-406e-8175-aa6d0e1355c1
 
 **Deactivate a question (it is no longer open to new answers; saved text and answers remain)**
 
-![Deactivating a question through the administrator AI](docs/images/deactivate-question.gif)
+https://github.com/user-attachments/assets/619f1112-bfee-47b9-bce4-1239be9a9224
 
 
 ## Tech stack
