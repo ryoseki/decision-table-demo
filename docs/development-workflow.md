@@ -1,6 +1,20 @@
 # Issueから検証環境までの開発運用
 
-Codexが案件別コピーで専用ブランチを作り、変更・検証・PR作成まで進めます。人はGitHub上で差分とCI結果を確認し、マージと配布を判断します。業務要件の根拠は[要件書](requirements.md)です。履歴は書かず、現行の運用だけを記します。AWSの作成・配布は、利用者本人がAWS CloudShellで1段階ずつ実行します（この文書の作業ではAWSを操作しません）。
+Symphony経由のCodexは、案件別コピーで変更・検証してworkpadに記録し、`In Review`で人へ渡します。専用ブランチのコミット・push・PR作成は、人（またはCodexアプリから委譲されたClaude Codeのセッション。[AGENTS.md](../AGENTS.md)）が行います。Symphonyにはgitの認証情報を持たせません。人はGitHub上で差分とCI結果を確認し、マージと配布を判断します。業務要件の根拠は[要件書](requirements.md)です。履歴は書かず、現行の運用だけを記します。AWSの作成・配布は、利用者本人がAWS CloudShellで1段階ずつ実行します（この文書の作業ではAWSを操作しません）。
+
+## 文書とツールの役割
+
+Linearが課題・受入条件・進捗を管理する。Symphonyは、設定に合う課題を選び、案件別コピーでCodexの実行を管理する。Codexは、課題ごとの調査・計画・実装・検証を担当する。人は、未決の業務判断と結果のレビューを行い、次の作業へ反映する。
+
+| 参照先 | 役割 |
+| --- | --- |
+| [要件書](requirements.md) | デモ要件の根拠。架空のシナリオ、設問と回答の条件、設計案、未決事項。 |
+| [AGENTS.md](../AGENTS.md) | エージェントが守る作業ルール。担当範囲、未決事項の扱い、検証方法。 |
+| [テスト方針](testing-policy.md) | 層ごとのテストとコマンド、E2E（`bash scripts/e2e.sh`）、秘密情報の検査（`bash scripts/scan-secrets.sh`）、Semgrep（`docker compose run --rm semgrep`）。 |
+| [WORKFLOW.md](../WORKFLOW.md) | Symphonyの実行対象、並列数、起動設定と、作業・レビュー待ちの引き継ぎについてCodexへの指示。 |
+| 利用者が選んだLinearプロジェクト | 課題番号、状態、受入条件、進捗、レビュー待ちを記録する場所。 |
+
+要件整理では、要件案と設問を人のレビューに出す。その後の実装計画、利用者向けの試作、管理者向けの試作は、前提が整った課題から実行へ移す。試作の範囲と順序は、合意した要件と計画で決める。
 
 ## 着手と担当
 
@@ -10,7 +24,8 @@ Codexが案件別コピーで専用ブランチを作り、変更・検証・PR�
 | --- | --- |
 | Issue準備担当（人） | 前提・受入条件を整え、実行対象を選ぶ |
 | Symphony | Issueごとに分離した作業コピーを用意し、Codexを実行する |
-| Codex | 専用ブランチで変更・検証し、コミット、push、PR作成まで行う。結果と未確認事項をworkpadに残す |
+| Codex（Symphony経由） | 案件別コピーで変更・検証し、結果と未確認事項をworkpadに残して`In Review`へ渡す。専用ブランチのコミット・push・PR作成は行わない |
+| 取り込み担当（人。または委譲されたClaude Code） | 専用の`codex/`ブランチへコミット・pushし、PRを作る |
 | マージ承認者（人） | PRの差分と最新コミットのCI結果を確認し、マージを判断する |
 | 配布承認者（人） | 配布対象のSHA、検証先、復旧手順を確認して承認する（唯一の人が起動し承認する運用。後述） |
 
@@ -65,27 +80,30 @@ SYMPHONY_LINEAR_PROJECT_SLUG='<slugId>' bash scripts/symphony.sh start
 ## 実行とレビュー待ち
 
 1. 人が前提を確認したIssueを、`symphony-pilot`付きの`Todo`にする。起動・停止は上の「起動と停止」に従う。
-2. Codexは既存のworkpadを読んで`In Progress`にし、案件別コピー内で専用の`codex/`ブランチを使う。必要な検証後にpushし、PRを作る。
-3. 同じworkpadに、PRのURL、変更ファイルの相対パス、基点と成果のコミット、検証結果と未実施の確認を記録する。認証情報、絶対パス、端末固有の情報は書かない。
-4. GitHubに保存されたことを確認して`In Review`へ移す。必要な認証・権限がなければ、最後に成功した段階と再開条件を残して`In Review`へ渡す。修正が必要なら、人が指摘を記録して`Todo`へ戻す。
+2. Codexは既存のworkpadを読んで`In Progress`にし、案件別コピー内で変更・検証する。ローカルのgitチェックポイントは、作れる場合だけ作る。
+3. 同じworkpadに、変更ファイルの相対パス、検証結果と未実施の確認、残る質問を記録する。認証情報、絶対パス、端末固有の情報は書かない。
+4. `In Review`へ移して人へ渡す。必要な認証・権限がなければ、最後に成功した段階と再開条件を残して`In Review`へ渡す。修正が必要なら、人が指摘を記録して`Todo`へ戻す。
+5. 取り込み担当が、結果を専用の`codex/`ブランチへコミット・pushし、PRを作る。再試行や修正では、既存のブランチとPRを確認し、同じPRに追加する。force pushはしない。
 
-再試行では、既存のブランチとPRを確認し、同じPRに修正を追加する。force pushはしない。`Done`は、GitHubへの保存、人によるマージ、残る受入条件を確認してから進める（終了状態の案件別コピーは削除対象）。
+`Done`は、GitHubへの保存、人によるマージ、残る受入条件を確認してから進める（終了状態の案件別コピーは削除対象）。
 
 ## PRと必須チェック
 
 PRには、目的・変更点、対象Issueとworkpad、基点／成果／PRのSHA、確認コマンド・結果、未確認事項を書きます。内部リンクはPRとLinearに置き、公開文書には書きません。
 
-`main`は`protect-main`と`require-ci-main`のルールセットで保護され、必須チェックはReact + ViteのESLintとビルド、FastAPIのRuff lintと整形チェック、E2Eのスモークテストです。人が最新のPRコミットで全チェックの成功と差分を確認してからマージします。未実行・スキップ・保留は成功とみなしません。
+`main`は`protect-main`と`require-ci-main`のルールセットで保護され、必須チェックはCIの`frontend`・`backend`・`e2e`の3ジョブです。`cd-offline`と`edge`も実行しますが、必須チェックには入れていません。人が最新のPRコミットで全チェックの成功と差分を確認してからマージします。未実行・スキップ・保留は成功とみなしません。
 
 失敗時は、PRのチェックから該当ジョブのログを開く。E2Eの失敗レポートとトレースは、そのrunのArtifacts（`e2e-report`、14日保持）から取れる。再実行はActionsの画面から行い、初回の失敗の記録を残す。`GITHUB_TOKEN`は読み取り専用で、アクションはコミットSHAで固定している。
 
-`.github/workflows/ci.yml`は、PRの更新と`main`へのpushで、新規チェックアウトから依存を入れて次の3ジョブを実行します。
+`.github/workflows/ci.yml`は、PRの更新と`main`へのpushで、新規チェックアウトから依存を入れて次の5ジョブを実行します。
 
 | ジョブ | 内容 |
 | --- | --- |
-| `frontend` | `npm ci`、ESLint、ビルド（Node.js 26.13.0） |
-| `backend` | ハッシュ検証つきの依存導入、Ruffのlintと整形チェック（書き換えず合否だけ。Python 3.14.10） |
+| `frontend` | `npm ci`、ESLint（依存の向きを含む）、ビルド、単体テスト（`npm test`。Node.js 26.13.0） |
+| `backend` | ハッシュ検証つきの依存導入、Ruffのlintと整形チェック（書き換えず合否だけ）、`lint-imports`、API契約・単体テスト（DBなし。Python 3.14.10） |
 | `e2e` | ローカルと同じ`bash scripts/e2e.sh` |
+| `cd-offline` | 配布ヘルパーと事前確認のオフラインテスト（下の「ZIPのビルドとスモーク確認」） |
+| `edge` | エッジ関数（CloudFront Functions）のNodeでのテスト（`bash scripts/edge-test.sh`） |
 
 失敗時の戻し先: 変更が原因なら人が`Todo`へ戻して同じPRを直す。テスト基盤・CI設定の問題なら子課題に記録して依存するPRを保留する（失敗チェックの無効化で通過扱いにしない）。一時的な基盤障害なら原因と再実行理由をPRに記録する。
 
@@ -134,7 +152,7 @@ CD_BASE_URL=https://<公開URL> CD_EXPECTED_SHA=<40桁のSHA> bash scripts/cd-sm
 python3 -B -I -m unittest discover -s tests/cd
 ```
 
-- オフラインテストは配布ロジックの確認で、実際のAWS・Lambda・GitHubの動作の検証ではない。CIの`cd-offline`ジョブが、固定したPython 3.14イメージで、通信なし・資格情報なしで同じテストを実行する。
+- オフラインテストは配布ロジックの確認で、実際のAWS・Lambda・GitHubの動作の検証ではない。CIの`cd-offline`ジョブが、固定したPython 3.14イメージで、通信なし・資格情報なしで同じテストを実行する。エッジ関数のテストは`bash scripts/edge-test.sh`（CIの`edge`ジョブ）。
 - `manifest.json`にはZIPのSHA-256、ソースSHA、`dirty`、`releaseEligible`、ランタイム、アダプタの固定情報が入る。`releaseEligible`は、クリーンな作業ツリーでHEADが指定SHAと一致したことだけを示し、人の承認ではない。
 - スモーク確認は、画面のHTTP 200・見出し・バンドルの読み込み、`/health`の完全一致、`/release`のSHAと配布可否を見る。`CD_BASE_URL`はオリジンのみで、httpは`CD_ALLOW_LOCAL=true`（ローカル専用。CDでは使えない）のときだけ許す。レポートは`e2e/cd/`配下（Git無視）に出る。`CD_REPORT_ID`で実行ごとに分けられる。
 - ローカルでZIPを起動して確認するときは、ZIPを空の専用ディレクトリへ`python3 -I -m zipfile -e`で展開し、Python 3.14のコンテナで`sh run.sh`を起動する。`--tmpfs`を使うなら`exec`を付ける（付けないとネイティブ共有ライブラリを読み込めない）。
@@ -166,7 +184,7 @@ Bedrockを呼ぶ公開構成では、Aurora DSQLで、IP別5回と全体25回の
 | 201 | 新しい案件を作成した |
 | 200 | 同じ操作IDで作成済みの案件を返した |
 | 422 | 操作IDの欠落・重複・形式違反 |
-| 503 | DB未設定、保存時の混雑、採番の再試行上限 |
+| 503 | DB未設定、保存時の混雑 |
 
 - ローカルは`db/init_dev.py`が既存データを保持して不足テーブルを追加する（既存テーブルの定義や初期データの更新は適用しない）。公開環境に、サンプル作成のための追加のDDLや権限は要らない（案件の受付と同じ4表だけに書き込む）。再送を見分ける専用テーブル`sample_case_operations`は廃止した。ローカルの開発DBに残った同名のテーブルは使われず、不要なら`DROP TABLE`で削除できる。旧方式で作成したサンプルの案件IDと判定は変更しない。
 - 既存のCloudFront・WAF・OAC・エッジ関数と予約済み同時実行数3を維持し、`Idempotency-Key`を既存のヘッダー転送で渡す。書き込みガードには固定経路`POST /api/sample-cases`を許可する。
@@ -213,8 +231,10 @@ AWSの作成・変更は、利用者本人が内容を確認し、1ブロック�
 
 ## 一連の流れの検証（未実施）
 
-人が小さな変更1件と期待結果を合意したうえで、そのIssueから、workpad、専用ブランチと成果SHA、PR、CI、人がマージしたSHA、配布承認、配布結果、検証URLとスモーク結果まで順にたどる検証は、まだ実施していません。元の作業ツリーのブランチや未コミットの変更がそのままであることも確認します。
+文書だけの小さな変更のIssueを使い、Symphonyでの起動、workpadの作成、案件別コピーでの修正までは確認済みです。同じ変更を、PR、CI、人によるマージ、配布承認、検証URLの`/release`のSHA一致まで続けて通す検証は、まだ実施していません。元の作業ツリーのブランチや未コミットの変更がそのままであることも確認します。
 
 ## 参照した公式資料
 
 プロジェクト独自の判断が多く、AWSの料金・仕様とGitHubの設定は変わり得るため、実行前に再確認します。[Symphony v0.0.3のSPEC](https://github.com/openai/symphony/blob/v0.0.3/SPEC.md)、[Lambda関数URLの設定](https://docs.aws.amazon.com/lambda/latest/dg/urls-configuration.html)、[GitHub ActionsのOIDC](https://docs.github.com/en/actions/reference/security/oidc)、[GitHubのデプロイと環境](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)、[Lambdaのバージョン](https://docs.aws.amazon.com/lambda/latest/dg/configuration-versions.html)、[UpdateFunctionCode](https://docs.aws.amazon.com/lambda/latest/api/API_UpdateFunctionCode.html)、[PublishVersion](https://docs.aws.amazon.com/lambda/latest/api/API_PublishVersion.html)、[UpdateAlias](https://docs.aws.amazon.com/lambda/latest/api/API_UpdateAlias.html)、[Lambda Web Adapter（固定コミット）](https://github.com/awslabs/aws-lambda-web-adapter/tree/596bdbcea78a89084fd0b522807d04cd2f1f3f7e)、[CloudFront Functionsのイベント構造](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/functions-event-structure.html)、[Lambda関数URLへのOAC](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-lambda.html)、[AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)。
+
+あわせて、次の公式資料も参照した: [Symphony v0.0.3の実装と設定](https://github.com/openai/symphony/tree/v0.0.3/elixir)、[CodexとLinearの公式連携](https://learn.chatgpt.com/docs/third-party/linear)。
