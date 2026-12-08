@@ -1,6 +1,6 @@
 # What is this repo for?
-A solo project to practice an AI-driven development workflow end to end.
-requirements → issues → implementation → tests → CI/CD → AWS deployment.
+A solo project to practice an AI-driven development workflow end to end.  
+requirements → issues → implementation → tests → CI/CD → AWS deployment.  
 This repo is orchestrated with Linear and OpenAI's Symphony which enables AI agents work automatically(Codex agents and Claude Code agents).
 
 ## App description - Fraud Review Decision-Table Demo
@@ -10,7 +10,8 @@ This app has a UI for operators and UI for administrators who update fraud judge
   - System recommends how to judge each of cases based on a decision table by answering Yes/No questions about a case.
 - For administrators
   - Administrators can change questions (add, update the text, deactivate) and decision rules (add, update, remove) through a chat interface.
-  - The AI suggests a change and shows a before/after difference; the change is applied only when the administrator chooses Yes. By default the AI is a mock; Amazon Bedrock is used only when the server is configured for it (real Bedrock was checked once by hand on 2026-11-16; the public environment is not enabled for it. See [aws-environment.md](docs/aws-environment.md)).
+  - The AI suggests a change and shows a before/after difference.
+  - The change is applied only when the administrator chooses Yes.
 
 > All cases and questions are fictional and AI-generated.
 > They are not suitable for real fraud detection.
@@ -33,10 +34,10 @@ https://github.com/user-attachments/assets/59456f10-b660-468d-b790-2054d23bf2a6
 
 
 ## Tech stack
-Frontend: TypeScript, React
-Backend: Python, FastAPI
-E2E: Playwright
-CI/CD: GitHub Actions
+Frontend: TypeScript, React  
+Backend: Python, FastAPI  
+E2E: Playwright  
+CI/CD: GitHub Actions  
 Infrastructure: AWS (Lambda, Aurora DSQL, Bedrock, CloudFront, CloudWatch)
 
 
