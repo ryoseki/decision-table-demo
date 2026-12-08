@@ -21,15 +21,15 @@ On the question admin screen, an administrator types a request in plain language
 
 **Add a question**
 
-https://github.com/user-attachments/assets/f5fc5e5d-7ba9-4c13-b3f4-a8fadb3c332a
+https://github.com/user-attachments/assets/3a76188b-9461-47dd-80f5-09559039348f
 
 **Update a question's text (the ID stays the same)**
 
-https://github.com/user-attachments/assets/7d35d4c8-296e-406e-8175-aa6d0e1355c1
+https://github.com/user-attachments/assets/ebecccf8-8c2e-4faf-b07f-b28b5cf8c5b7
 
 **Deactivate a question (it is no longer open to new answers; saved text and answers remain)**
 
-https://github.com/user-attachments/assets/619f1112-bfee-47b9-bce4-1239be9a9224
+https://github.com/user-attachments/assets/59456f10-b660-468d-b790-2054d23bf2a6
 
 
 ## Tech stack
